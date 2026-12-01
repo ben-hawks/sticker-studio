@@ -119,3 +119,11 @@ tools/linux-setup.sh        one-time udev setup for USB on Linux (web version)
 native/                     desktop helper (Go): bundles the app, Direct USB via OS printer drivers, packaging
 js/cutter/driver.js         job runner (status polling, chunking, cancel/pause)
 ```
+
+## License
+
+[MIT](LICENSE) © 2026 Ben Hawks
+
+Not affiliated with or endorsed by Silhouette America. "Silhouette", "Cameo" and "Portrait" are trademarks of their
+respective owners. Base GP-GL handling follows the approach of
+[inkscape-silhouette](https://github.com/fablabnbg/inkscape-silhouette) (GPLv2); no code from it is included.
