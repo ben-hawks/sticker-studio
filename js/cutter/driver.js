@@ -123,7 +123,7 @@ export class Cutter {
             this.log(`→ ${st.c.length} motion commands sent`, 'tx');
             break;
           }
-          case 'prompt': await cb.onPrompt?.(st.msg); break;
+          case 'prompt': if (cb.onPrompt && !(await cb.onPrompt(st.msg))) throw new CancelledError(); break;
         }
       }
     } finally {

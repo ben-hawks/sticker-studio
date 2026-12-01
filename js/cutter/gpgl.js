@@ -1,5 +1,5 @@
 // GP-GL command builders + job planner for Silhouette desktop cutters.
-import { MATS, ASF_FEED, ASF_DEFAULTS, ASF_AF1, asfUnload } from './machines.js';
+import { MATS, ASF_FEED, ASF_DEFAULTS, ASF_AF1, ASF_MAX_SHEETS, asfUnload } from './machines.js';
 
 export const ETX = 0x03, ESC = 0x1b;
 export const SU_PER_MM = 20;
@@ -91,7 +91,8 @@ export function pathCommands(paths, origin, { passes = 1, clip = null } = {}) {
 
 /**
  * Build the full job plan.
- * opts: { machine, feed: 'asf'|'es'|'mat'|'none', matKey, material, paths, page, regmarks, sheets, paperSize, asfMode }
+ * opts: { machine, feed: 'asf'|'es'|'mat'|'none', matKey, material, page, regmarks, paperSize, asfMode,
+ *         sheets: [{ paths, label }] }  one entry per physical sheet, in feed order (max ASF_MAX_SHEETS for the ASF)
  * Each step: {t:'esc', b} | {t:'cmd', c:[...]} | {t:'wait', ok:[codes], msg} | {t:'query', c, label}
  *            {t:'regmark', c:[...]} | {t:'cut', c:[...]} | {t:'prompt', msg} | {t:'sheet', i, n}
  */
@@ -107,15 +108,20 @@ export function planJob(o) {
   steps.push({ t: 'esc', b: ESCAPES.init, label: 'initialise' });
   steps.push({ t: 'query', c: cmd.version(), label: 'firmware' });
 
-  const sheets = o.feed === 'asf' ? Math.max(1, o.sheets | 0) : 1;
-  for (let s = 0; s < sheets; s++) {
-    steps.push({ t: 'sheet', i: s, n: sheets });
-    if (o.feed === 'asf') {
+  const sheets = o.sheets;
+  if (o.feed === 'asf' && sheets.length > ASF_MAX_SHEETS) throw new Error(`The Auto Sheet Feeder holds at most ${ASF_MAX_SHEETS} sheets`);
+  for (let s = 0; s < sheets.length; s++) {
+    const sheet = sheets[s];
+    steps.push({ t: 'sheet', i: s, n: sheets.length, label: sheet.label });
+    if (o.feed !== 'asf' && s > 0) {
+      steps.push({ t: 'prompt', msg: `Unload the finished sheet, then load ${sheet.label || `sheet ${s + 1}`} (${s + 1} of ${sheets.length}) and press the cutter’s load button.` });
+      steps.push({ t: 'wait', ok: [0], msg: 'Waiting for the next sheet to be loaded…', timeout: 600000 });
+    } else if (o.feed === 'asf') {
       const f = ASF_FEED[o.paperSize] || ASF_FEED.other;
       if (o.asfMode === 'af1') steps.push({ t: 'cmd', c: [cmd.asfAutoload(ASF_AF1, machine.af1Short)], label: 'ASF auto-load' });
       else steps.push({ t: 'cmd', c: [cmd.asfLoad({ ...ASF_DEFAULTS, ...f })], label: 'ASF load sheet' });
       steps.push({ t: 'wait', ok: [0], msg: 'Waiting for the sheet feeder to load a sheet…', timeout: 90000 });
-    } else {
+    } else if (s === 0) {
       steps.push({ t: 'wait', ok: [0], msg: mat.es
         ? 'Load the ES mat: charge it, then press the load button on the cutter'
         : 'Load the media / mat, then press the load button on the cutter', timeout: 300000 });
@@ -125,7 +131,7 @@ export function planJob(o) {
     setup.push(...cmd.orientation(0), ...toolSetup(machine, material));
     steps.push({ t: 'cmd', c: setup, label: 'media + tool setup' });
     if (useRM) steps.push({ t: 'regmark', c: regmarkCommands(spec), label: 'registration mark search' });
-    steps.push({ t: 'cut', c: pathCommands(o.paths, origin, { passes: material.passes || 1 }), label: 'cutting' });
+    steps.push({ t: 'cut', c: pathCommands(sheet.paths, origin, { passes: material.passes || 1 }), label: 'cutting' });
     steps.push({ t: 'wait', ok: [0], msg: 'Finishing cut…', timeout: 600000 });
     const tail = [];
     if (mat.es) tail.push(cmd.electrostatic(false));

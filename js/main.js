@@ -3,7 +3,7 @@ import { PAGES, DEFAULT_CUT, DEFAULT_BORDER, designPathsLocal, transformPts, sti
   setInteractive, setTraceListener, rectsOverlap } from './sheet.js';
 import { removeBackground, hasTransparency, makeCanvas } from './geom/trace.js';
 import { buildPDF } from './pdf.js';
-import { MACHINES, MATS, MATERIALS, machineById, USB_FILTERS } from './cutter/machines.js';
+import { MACHINES, MATS, MATERIALS, machineById, USB_FILTERS, ASF_MAX_SHEETS } from './cutter/machines.js';
 import { planJob } from './cutter/gpgl.js';
 import { WebUSBTransport, SimTransport } from './cutter/transport.js';
 import { Cutter, CancelledError } from './cutter/driver.js';
@@ -19,14 +19,20 @@ const state = {
   pageKey: 'letter', page: { ...PAGES.letter },
   rm: { enabled: true, insetMm: 10, lengthMm: 20, thicknessMm: 0.5 },
   gap: 3, showCut: true,
-  stickers: [],
+  pages: [{ id: 'p1', stickers: [] }], cur: 0,
 };
+// state.stickers always means "stickers on the page being edited"
+Object.defineProperty(state, 'stickers', {
+  get() { return this.pages[this.cur].stickers; },
+  set(v) { this.pages[this.cur].stickers = v; },
+});
+const allStickers = () => state.pages.flatMap(p => p.stickers);
 const designs = new Map();
 let selection = new Set();
 
 const cutCfg = Object.assign({
   machineId: 'portrait4', feed: 'asf', matKey: 'm8_5x12', materialId: 'sticker_white',
-  force: 14, speed: 8, depth: 2, passes: 1, accel: 3, sheets: 1, asfMode: 'af0', copies: 1,
+  force: 14, speed: 8, depth: 2, passes: 1, accel: 3, asfMode: 'af0', copies: 1, reverse: false, cutPages: 'current',
 }, store.loadSettings('cutCfg'));
 
 // ============================================================ view
@@ -42,10 +48,10 @@ function resize() {
 }
 function fit() {
   const r = canvas.getBoundingClientRect();
-  const pad = 36;
-  view.scale = Math.min((r.width - pad * 2) / state.page.w, (r.height - pad * 2 - 30) / state.page.h);
+  const pad = 28, top = 52, bottom = 44; // room for the page strip and status bar
+  view.scale = Math.min((r.width - pad * 2) / state.page.w, (r.height - top - bottom) / state.page.h);
   view.ox = (r.width - state.page.w * view.scale) / 2;
-  view.oy = (r.height - 30 - state.page.h * view.scale) / 2;
+  view.oy = top + (r.height - top - bottom - state.page.h * view.scale) / 2;
   render();
 }
 const toMm = (px, py) => [(px - view.ox) / view.scale, (py - view.oy) / view.scale];
@@ -131,7 +137,7 @@ function draw() {
   }
   ctx.restore();
   // status bar
-  $('sheetInfo').textContent = `${PAGES[state.pageKey]?.label || 'Custom'} · ${state.stickers.length} sticker${state.stickers.length === 1 ? '' : 's'} · ${Math.round(view.scale / (96 / 25.4) * 100)}%`;
+  $('sheetInfo').textContent = `${state.pages.length > 1 ? `Page ${state.cur + 1} of ${state.pages.length} · ` : ''}${PAGES[state.pageKey]?.label || 'Custom'} · ${state.stickers.length} sticker${state.stickers.length === 1 ? '' : 's'} · ${Math.round(view.scale / (96 / 25.4) * 100)}%`;
   $('issues').textContent = bad.size ? `${bad.size} sticker${bad.size > 1 ? 's' : ''} outside the cuttable area` : '';
 }
 
@@ -252,6 +258,11 @@ window.addEventListener('keydown', e => {
   if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
   if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject(); return; }
   if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelection(); return; }
+  if (mod && e.key.toLowerCase() === 'c') { copySelection(); return; }
+  if (mod && e.key.toLowerCase() === 'x') { copySelection(); deleteSelection(); return; }
+  if (mod && e.key.toLowerCase() === 'v') { e.preventDefault(); pasteClipboard(); return; }
+  if (e.key === 'PageDown') { e.preventDefault(); gotoPage(state.cur + 1); return; }
+  if (e.key === 'PageUp') { e.preventDefault(); gotoPage(state.cur - 1); return; }
   if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); selection = new Set(state.stickers.map(s => s.id)); updatePanel(); render(); return; }
   if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelection(); return; }
   if (e.key === 'Escape') { selection.clear(); updatePanel(); render(); return; }
@@ -425,12 +436,62 @@ function arrangeRows() {
   toast(overflow ? `${overflow} sticker${overflow > 1 ? 's' : ''} didn’t fit on the sheet` : 'Arranged');
 }
 
+// ============================================================ pages
+function renderPages() {
+  const bar = $('pageTabs'); bar.innerHTML = '';
+  state.pages.forEach((pg, i) => {
+    const b = document.createElement('button');
+    b.className = 'pg' + (i === state.cur ? ' on' : '');
+    b.textContent = i + 1;
+    b.title = `Page ${i + 1} · ${pg.stickers.length} sticker${pg.stickers.length === 1 ? '' : 's'}`;
+    b.onclick = () => gotoPage(i);
+    bar.appendChild(b);
+  });
+  $('pageCount').textContent = `${state.pages.length}/${ASF_MAX_SHEETS}`;
+  $('btnPageAdd').disabled = $('btnPageDup').disabled = state.pages.length >= ASF_MAX_SHEETS;
+  $('btnPageDel').disabled = state.pages.length <= 1;
+  syncCutUI();
+}
+function gotoPage(i) {
+  state.cur = clamp(i, 0, state.pages.length - 1);
+  selection.clear(); updatePanel(); renderPages(); render(); commitSoon();
+}
+function addPage(copyCurrent) {
+  if (state.pages.length >= ASF_MAX_SHEETS) { toast(`The sheet feeder takes at most ${ASF_MAX_SHEETS} sheets`); return; }
+  const stickers = copyCurrent ? state.stickers.map(s => ({ ...s, id: uid() })) : [];
+  state.pages.splice(state.cur + 1, 0, { id: uid(), stickers });
+  state.cur++; selection.clear(); commit(); updatePanel(); renderPages(); renderDesigns(); render();
+}
+async function deletePage() {
+  if (state.pages.length <= 1) return;
+  if (state.stickers.length && !await confirmDialog(`Delete page ${state.cur + 1}?`, `Its ${state.stickers.length} sticker(s) are removed too.`, 'Delete')) return;
+  state.pages.splice(state.cur, 1);
+  state.cur = Math.min(state.cur, state.pages.length - 1);
+  selection.clear(); commit(); updatePanel(); renderPages(); renderDesigns(); render();
+}
+$('btnPageAdd').onclick = () => addPage(false);
+$('btnPageDup').onclick = () => addPage(true);
+$('btnPageDel').onclick = deletePage;
+$('btnPagePrev').onclick = () => gotoPage(state.cur - 1);
+$('btnPageNext').onclick = () => gotoPage(state.cur + 1);
+
+let clipboard = [];
+function copySelection() { clipboard = selected().map(s => ({ ...s })); if (clipboard.length) toast(`Copied ${clipboard.length} sticker${clipboard.length > 1 ? 's' : ''}`); }
+function pasteClipboard() {
+  if (!clipboard.length) return;
+  const sameSpotTaken = clipboard.some(c => state.stickers.some(s => Math.abs(s.x - c.x) < 0.5 && Math.abs(s.y - c.y) < 0.5));
+  const off = sameSpotTaken ? 6 : 0;
+  const pasted = clipboard.filter(c => designs.has(c.designId)).map(c => ({ ...c, id: uid(), x: round1(c.x + off), y: round1(c.y + off) }));
+  state.stickers.push(...pasted); selection = new Set(pasted.map(p => p.id));
+  commit(); updatePanel(); renderPages(); renderDesigns(); render();
+}
+
 // ============================================================ design list
 function renderDesigns() {
   const list = $('designList'); list.innerHTML = '';
   $('designCount').textContent = designs.size ? designs.size : '';
   for (const d of designs.values()) {
-    const n = state.stickers.filter(s => s.designId === d.id).length;
+    const n = allStickers().filter(s => s.designId === d.id).length;
     const el = document.createElement('div');
     el.className = 'design'; el.draggable = true; el.title = 'Click to add to the sheet, or drag onto it';
     el.innerHTML = `<img alt=""><span class="name"></span>${n ? `<span class="count">${n}</span>` : ''}<button class="x" title="Remove design">×</button>`;
@@ -444,7 +505,7 @@ function renderDesigns() {
     el.querySelector('.x').addEventListener('click', async () => {
       if (n && !await confirmDialog('Remove design?', `This also removes its ${n} sticker${n > 1 ? 's' : ''} from the sheet.`, 'Remove')) return;
       designs.delete(d.id);
-      state.stickers = state.stickers.filter(s => s.designId !== d.id);
+      for (const pg of state.pages) pg.stickers = pg.stickers.filter(s => s.designId !== d.id);
       selection = new Set([...selection].filter(id => state.stickers.some(s => s.id === id)));
       history.length = 0; histPos = -1; commit(); renderDesigns(); updatePanel(); render();
     });
@@ -566,7 +627,7 @@ function syncSheetUI() {
 // ============================================================ history + persistence
 const history = []; let histPos = -1, commitTimer = null;
 function snapshot() {
-  return JSON.stringify({ pageKey: state.pageKey, page: state.page, rm: state.rm, gap: state.gap, stickers: state.stickers,
+  return JSON.stringify({ pageKey: state.pageKey, page: state.page, rm: state.rm, gap: state.gap, pages: state.pages, cur: state.cur,
     designs: [...designs.values()].map(d => ({ id: d.id, cut: d.cut, border: d.border })) });
 }
 function commit() {
@@ -574,15 +635,16 @@ function commit() {
   const s = snapshot();
   if (history[histPos] === s) return;
   history.splice(histPos + 1); history.push(s); if (history.length > 100) history.shift(); histPos = history.length - 1;
-  updateUndoButtons(); autosave();
+  updateUndoButtons(); autosave(); renderPages();
 }
 function commitSoon() { clearTimeout(commitTimer); commitTimer = setTimeout(commit, 400); }
 function restore(s) {
   const o = JSON.parse(s);
-  Object.assign(state, { pageKey: o.pageKey, page: o.page, rm: o.rm, gap: o.gap, stickers: o.stickers.filter(t => designs.has(t.designId)) });
+  Object.assign(state, { pageKey: o.pageKey, page: o.page, rm: o.rm, gap: o.gap,
+    pages: o.pages.map(pg => ({ ...pg, stickers: pg.stickers.filter(t => designs.has(t.designId)) })), cur: Math.min(o.cur, o.pages.length - 1) });
   for (const dd of o.designs) { const d = designs.get(dd.id); if (d) { const rp = d.cut.removeBg !== dd.cut.removeBg || d.cut.bgTolerance !== dd.cut.bgTolerance || d.cut.shape !== dd.cut.shape; d.cut = { ...dd.cut }; d.border = { ...dd.border }; if (rp) refreshPrintSrc(d); } }
   selection = new Set([...selection].filter(id => state.stickers.some(t => t.id === id)));
-  syncSheetUI(); updatePanel(); renderDesigns(); render(); autosave();
+  syncSheetUI(); updatePanel(); renderDesigns(); renderPages(); render(); autosave();
 }
 function undo() { if (histPos > 0) { histPos--; restore(history[histPos]); updateUndoButtons(); } }
 function redo() { if (histPos < history.length - 1) { histPos++; restore(history[histPos]); updateUndoButtons(); } }
@@ -590,16 +652,18 @@ function updateUndoButtons() { $('btnUndo').disabled = histPos <= 0; $('btnRedo'
 $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
 
 function projectJSON() {
-  return { app: 'sticker-studio', version: 1, pageKey: state.pageKey, page: state.page, rm: state.rm, gap: state.gap, stickers: state.stickers,
+  return { app: 'sticker-studio', version: 2, pageKey: state.pageKey, page: state.page, rm: state.rm, gap: state.gap, pages: state.pages, cur: state.cur,
     designs: [...designs.values()].map(d => ({ id: d.id, name: d.name, src: d.srcData, cut: d.cut, border: d.border })) };
 }
 async function loadProject(p) {
   if (!p || p.app !== 'sticker-studio') throw new Error('Not a Sticker Studio project');
   designs.clear();
   for (const d of p.designs) await addDesignFromDataURL(d.src, d.name, { id: d.id, cut: d.cut, border: d.border });
-  Object.assign(state, { pageKey: p.pageKey || 'letter', page: p.page || { ...PAGES.letter }, rm: { ...state.rm, ...p.rm }, gap: p.gap ?? 3, stickers: p.stickers || [] });
+  const pages = p.pages?.length ? p.pages : [{ id: 'p1', stickers: p.stickers || [] }]; // v1 files had one page
+  Object.assign(state, { pageKey: p.pageKey || 'letter', page: p.page || { ...PAGES.letter }, rm: { ...state.rm, ...p.rm }, gap: p.gap ?? 3,
+    pages: pages.slice(0, ASF_MAX_SHEETS), cur: Math.min(p.cur || 0, pages.length - 1) });
   selection.clear(); history.length = 0; histPos = -1;
-  syncSheetUI(); renderDesigns(); updatePanel(); commit(); fit(); syncCutUI();
+  syncSheetUI(); renderDesigns(); renderPages(); updatePanel(); commit(); fit(); syncCutUI();
 }
 let saveTimer = null;
 function autosave() { clearTimeout(saveTimer); saveTimer = setTimeout(() => store.saveProject(projectJSON()).catch(() => {}), 800); }
@@ -619,10 +683,26 @@ function download(blob, name) {
 }
 
 // ============================================================ print
+// pages that have something on them (empty pages are skipped when printing and cutting)
+const filledPages = () => state.pages.map((p, i) => i).filter(i => state.pages[i].stickers.length);
+const copies = () => clamp(Math.round(cutCfg.copies) || 1, 1, ASF_MAX_SHEETS);
+const pageLabel = i => state.pages.length > 1 ? `page ${i + 1}/${state.pages.length}` : '';
+// collated sheet list: [p1, p2, p3, p1, p2, p3, ...] as page indices
+function collate(pageIdx) { const out = []; for (let c = 0; c < copies(); c++) out.push(...pageIdx); return out; }
+
 async function makePDF() {
-  if (!state.stickers.length) { toast('Add some stickers first'); return null; }
-  const raster = renderSheetRaster(state, designs, 300);
-  return buildPDF({ page: state.page, raster, rm: state.rm, copies: parseInt($('inCopies').value, 10) || 1 });
+  const pages = filledPages();
+  if (!pages.length) { toast('Add some stickers first'); return null; }
+  const sheets = collate(pages);
+  jobStatus(`Rendering ${pages.length} page${pages.length > 1 ? 's' : ''} for print…`);
+  const blob = await buildPDF({
+    page: state.page, rm: state.rm, count: pages.length,
+    render: async i => renderSheetRaster({ page: state.page, stickers: state.pages[pages[i]].stickers }, designs, 300),
+    order: sheets.map(pi => pages.indexOf(pi)), labels: pages.map(pageLabel),
+    onProgress: (d, n) => jobStatus(`Rendering page ${d}/${n} for print…`),
+  });
+  jobStatus(`PDF ready: ${sheets.length} sheet${sheets.length > 1 ? 's' : ''}.`, 'ok');
+  return blob;
 }
 $('btnPdf').onclick = async () => { const b = await makePDF(); if (b) download(b, 'sticker-sheet.pdf'); };
 $('btnPrint').onclick = async () => {
@@ -658,6 +738,15 @@ function syncCutUI() {
   $('feedAsf').classList.toggle('show', cutCfg.feed === 'asf');
   $('feedMat').classList.toggle('show', cutCfg.feed === 'mat');
   $('feedEs').classList.toggle('show', cutCfg.feed === 'es');
+  $('feedPages').classList.toggle('show', cutCfg.feed !== 'asf' && state.pages.length > 1);
+  $('inCutPages').value = cutCfg.cutPages; $('inReverse').checked = !!cutCfg.reverse;
+  const nFilled = filledPages().length, total = nFilled * copies();
+  const asfSum = $('asfSummary');
+  asfSum.textContent = nFilled ? `${nFilled} page${nFilled > 1 ? 's' : ''} × ${copies()} cop${copies() > 1 ? 'ies' : 'y'} = ${total} sheet${total > 1 ? 's' : ''}` +
+    (total > ASF_MAX_SHEETS ? ` (over the ${ASF_MAX_SHEETS}-sheet limit)` : ` of ${ASF_MAX_SHEETS} max`) : 'No stickers to cut yet';
+  asfSum.classList.toggle('err', total > ASF_MAX_SHEETS);
+  $('printSummary').textContent = nFilled ? `${total} sheet${total > 1 ? 's' : ''} to print` +
+    (nFilled < state.pages.length ? ` (${state.pages.length - nFilled} empty page${state.pages.length - nFilled > 1 ? 's' : ''} skipped)` : '') : '';
   const matSel = $('inMat'); matSel.innerHTML = '';
   for (const k of m.mats.filter(k => !MATS[k].es && k !== 'none')) matSel.add(new Option(MATS[k].label, k));
   if (![...matSel.options].some(o => o.value === cutCfg.matKey)) cutCfg.matKey = matSel.options[0]?.value;
@@ -665,7 +754,7 @@ function syncCutUI() {
   $('inMaterial').value = cutCfg.materialId;
   setVal('inForce', cutCfg.force); setVal('inSpeed', cutCfg.speed); setVal('inDepth', cutCfg.depth); setVal('inPasses', cutCfg.passes);
   $('inForce').max = m.forceMax; $('inSpeed').max = cutCfg.feed === 'es' ? Math.min(10, m.speedMax) : m.speedMax;
-  setVal('inSheets', cutCfg.sheets); $('inAsfMode').value = cutCfg.asfMode; setVal('inCopies', cutCfg.copies);
+  $('inAsfMode').value = cutCfg.asfMode; setVal('inCopies', cutCfg.copies);
   const connected = !!transport?.connected;
   $('btnCut').disabled = !connected || jobRunning;
   $('btnPause').disabled = !jobRunning; $('btnCancel').disabled = !jobRunning;
@@ -682,7 +771,7 @@ $('inMaterial').onchange = e => {
   if (m) Object.assign(cutCfg, { force: m.force, speed: m.speed, depth: m.depth, passes: m.passes, accel: m.accel });
   syncCutUI();
 };
-for (const [id, key] of [['inForce', 'force'], ['inSpeed', 'speed'], ['inDepth', 'depth'], ['inPasses', 'passes'], ['inSheets', 'sheets'], ['inCopies', 'copies']]) {
+for (const [id, key] of [['inForce', 'force'], ['inSpeed', 'speed'], ['inDepth', 'depth'], ['inPasses', 'passes'], ['inCopies', 'copies']]) {
   $(id).addEventListener('change', e => {
     const v = parseFloat(e.target.value); if (!Number.isFinite(v)) return;
     cutCfg[key] = v;
@@ -695,6 +784,8 @@ function matchesPreset() {
   return m && m.force === cutCfg.force && m.speed === cutCfg.speed && m.depth === cutCfg.depth && m.passes === cutCfg.passes;
 }
 $('inAsfMode').onchange = e => { cutCfg.asfMode = e.target.value; syncCutUI(); };
+$('inReverse').onchange = e => { cutCfg.reverse = e.target.checked; syncCutUI(); };
+$('inCutPages').onchange = e => { cutCfg.cutPages = e.target.value; syncCutUI(); };
 
 function setConn(text, cls) {
   $('connText').textContent = text;
@@ -776,9 +867,18 @@ async function poll() {
 
 $('btnCut').onclick = async () => {
   if (!cutter || jobRunning) return;
-  const paths = orderPaths(allCutPaths(state, designs));
-  if (!paths.length) { toast('Nothing to cut'); return; }
-  const bad = state.stickers.filter(s => stickerIssues(s, designs.get(s.designId), state.page, state.rm).length);
+  const usePages = cutCfg.feed === 'asf' || cutCfg.cutPages === 'all' ? filledPages() : (state.stickers.length ? [state.cur] : []);
+  if (!usePages.length) { toast('Nothing to cut'); return; }
+  let order = collate(usePages);
+  if (cutCfg.reverse && cutCfg.feed === 'asf') order = order.reverse();
+  if (cutCfg.feed === 'asf' && order.length > ASF_MAX_SHEETS) {
+    alertDialog('Too many sheets', `${order.length} sheets is more than the Auto Sheet Feeder holds (${ASF_MAX_SHEETS} max). Reduce the pages or copies, and run the rest as a second batch.`);
+    return;
+  }
+  const pathsFor = {};
+  for (const pi of usePages) pathsFor[pi] = orderPaths(allCutPaths({ stickers: state.pages[pi].stickers }, designs));
+  const sheets = order.map(pi => ({ paths: pathsFor[pi], label: `page ${pi + 1}` }));
+  const bad = usePages.flatMap(pi => state.pages[pi].stickers).filter(s => stickerIssues(s, designs.get(s.designId), state.page, state.rm).length);
   if (bad.length && !await confirmDialog('Some stickers are outside the cuttable area', `${bad.length} sticker(s) overlap the registration marks or sit outside them. The cut may fail or miss them.`, 'Cut anyway')) return;
   if (!state.rm.enabled && !await confirmDialog('Registration marks are off', 'Without registration marks the cutter can’t line up with the print. Cut lines are placed from the media corner.', 'Continue')) return;
   const m = machine();
@@ -790,7 +890,7 @@ $('btnCut').onclick = async () => {
   };
   const plan = planJob({
     machine: m, feed: cutCfg.feed, matKey: cutCfg.feed === 'es' ? m.mats.find(k => MATS[k].es) : cutCfg.matKey,
-    material, paths, page: state.page, regmarks: state.rm, sheets: cutCfg.sheets,
+    material, sheets, page: state.page, regmarks: state.rm,
     paperSize: state.pageKey === 'a4' ? 'a4' : state.pageKey === 'letter' ? 'letter' : 'other', asfMode: cutCfg.asfMode,
   });
   if (cutCfg.feed === 'es' && machine().es) {
@@ -805,6 +905,7 @@ $('btnCut').onclick = async () => {
     await cutter.run(plan, {
       onStep: st => { if (st.label) jobStatus(`${sheet[1] > 1 ? `Sheet ${sheet[0] + 1}/${sheet[1]} · ` : ''}${st.label}…`); },
       onSheet: (i, n) => { sheet = [i, n]; },
+      onPrompt: msg => confirmDialog('Next sheet', msg, 'Continue'),
       onStatus: (s, msg) => jobStatus(`${sheet[1] > 1 ? `Sheet ${sheet[0] + 1}/${sheet[1]} · ` : ''}${msg || ''} (${s.text})`),
       onProgress: f => { $('progBar').style.width = `${Math.round(f * 100)}%`; },
     });
@@ -867,7 +968,7 @@ async function addSample() {
 window.addEventListener('resize', resize);
 new ResizeObserver(resize).observe(canvas);
 (async () => {
-  syncSheetUI(); syncCutUI(); updatePanel(); renderDesigns();
+  syncSheetUI(); syncCutUI(); updatePanel(); renderDesigns(); renderPages();
   try {
     const p = await store.loadProject();
     if (p && p.designs?.length) { await loadProject(p); log('Restored your last session', 'sys'); }

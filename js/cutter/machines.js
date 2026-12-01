@@ -47,6 +47,9 @@ export const ASF_FEED = {
   a3plus: { feedIn: 453, feedOut: 427 },
   other:  { feedIn: 325, feedOut: 255 },
 };
+// Feeder capacity: 20 sheets (Studio's ASF checklist: "20 sheets maximum"), stack ≤ 4.4 mm.
+export const ASF_MAX_SHEETS = 20;
+export const ASF_MAX_STACK_MM = 4.4;
 export const ASF_DEFAULTS = { cutterSpeed: 75, distance: 80, asfSpeed: 70, sensorTime: 15 };
 export const ASF_AF1 = { plotterSpeed: 75, sensorDistance: 65, asfSpeed: 75, sensorTime: 10, moveAmount: 30, feedSpeed: 40,
                          sensorDistanceLegacy: 99, sensorTimeLegacy: 23 };

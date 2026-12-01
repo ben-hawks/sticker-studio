@@ -19,9 +19,14 @@ Cameo 5, Cameo 5 Plus, Cameo Pro Mk II, Cameo 4 and Portrait 3 profiles are incl
   registration errors never leave a hairline of white.
 * **Layout**: move, scale and rotate on the sheet; duplicate; fill the sheet with copies; arrange in rows;
   live warnings when art overlaps the registration marks. Undo/redo, autosave, and project files (`.stickers`).
-* **Print**: an exact-size PDF (300 dpi art plus vector registration marks), with optional copies for ASF batches.
+* **Multiple pages**: up to 20 pages, the Auto Sheet Feeder's capacity. Add, duplicate and delete pages, and
+  copy/paste stickers between them (Ctrl+C / Ctrl+V; PgUp / PgDn to switch pages).
+* **Print**: an exact-size PDF (300 dpi art plus vector registration marks), one sheet per page, with collated copies.
+  Each sheet gets a small page number in its bottom margin so you can check the stack order.
 * **Cut** over WebUSB:
-  * **Auto Sheet Feeder**: loads each sheet (`AF0`), reads the marks, cuts, ejects (`AH0`), then repeats for N sheets
+  * **Auto Sheet Feeder**: runs every page × copies, up to 20 sheets and a 4.4 mm stack. Each sheet is loaded
+    (`AF0`), its marks read, cut with that page's design, then ejected (`AH0`). A reverse-order option is included.
+  * mats and the ES mat: cut the current page, or all pages with a pause to swap sheets in between
   * **ES mat**: selects the ES mat (`TG13` / `TG12`), switches the cutter's electrostatic grip on and off
     (`TR0,1` / `TR0,0`), shows whether the mat is detected, and caps speed at 10 cm/s while it's in use
   * sticky mats or no mat
