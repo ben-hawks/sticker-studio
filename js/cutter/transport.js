@@ -162,6 +162,52 @@ export class WebBluetoothTransport {
   get connected() { return !!this.device; }
 }
 
+// --- Desktop app (direct connection through the OS printer driver) ------------------------------
+// Only available when the page is served by the Sticker Studio desktop helper (native/).
+export class NativeTransport {
+  static async info() {
+    if (!/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname)) return null;
+    try {
+      const r = await fetch('/api/info', { cache: 'no-store' });
+      const j = await r.json();
+      return j.app === 'sticker-studio' ? j : null;
+    } catch { return null; }
+  }
+  static async devices() {
+    const r = await fetch('/api/devices', { cache: 'no-store' });
+    return r.json();
+  }
+
+  constructor(onLog) { this.log = onLog || (() => {}); this.q = new ByteQueue(); this.ws = null; this.machine = null; }
+
+  async connect(dev) {
+    const ws = new WebSocket(`ws://${location.host}/api/port?id=${encodeURIComponent(dev.id)}`);
+    ws.binaryType = 'arraybuffer';
+    await new Promise((res, rej) => {
+      ws.onopen = res;
+      ws.onerror = () => rej(new Error('Couldn’t open the cutter. Is Silhouette Studio (or another window) using it?'));
+    });
+    ws.onmessage = e => this.q.push(new Uint8Array(e.data));
+    ws.onclose = e => {
+      if (this.ws) { this.log(`Cutter connection closed${e.reason ? ': ' + e.reason : ''}`, 'err'); this.ws = null; this.onDisconnect?.(); }
+    };
+    this.ws = ws;
+    this.machine = machineByPid(dev.vid, dev.pid);
+    this.log(`Direct USB connected: ${dev.name}`, 'sys');
+    return this.machine;
+  }
+  async write(bytes) {
+    if (!this.ws) throw new Error('Not connected');
+    this.ws.send(bytes);
+    // simple back-pressure: don't let more than 64 KB queue up in the socket
+    while (this.ws && this.ws.bufferedAmount > 65536) await sleep(5);
+  }
+  read(timeout = 2000) { return this.q.readFrame(timeout); }
+  flush() { this.q.clear(); }
+  async close() { const ws = this.ws; this.ws = null; ws?.close(); }
+  get connected() { return !!this.ws && this.ws.readyState === WebSocket.OPEN; }
+}
+
 // --- Simulator ---------------------------------------------------------------------------
 export class SimTransport {
   constructor(onLog, machineId = 'portrait4', opts = {}) {

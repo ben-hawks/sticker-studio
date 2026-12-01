@@ -5,7 +5,7 @@ import { removeBackground, hasTransparency, makeCanvas } from './geom/trace.js';
 import { buildPDF } from './pdf.js';
 import { MACHINES, MATS, MATERIALS, machineById, USB_FILTERS, ASF_MAX_SHEETS } from './cutter/machines.js';
 import { planJob } from './cutter/gpgl.js';
-import { WebUSBTransport, WebBluetoothTransport, SimTransport } from './cutter/transport.js';
+import { WebUSBTransport, WebBluetoothTransport, NativeTransport, SimTransport } from './cutter/transport.js';
 import { Cutter, CancelledError } from './cutter/driver.js';
 import * as store from './store.js';
 
@@ -762,6 +762,7 @@ function syncCutUI() {
   $('btnCut').disabled = !connected || jobRunning;
   $('btnPause').disabled = !jobRunning; $('btnCancel').disabled = !jobRunning;
   $('btnConnect').hidden = $('btnBle').hidden = $('btnSim').hidden = connected; $('btnDisconnect').hidden = !connected;
+  $('btnNative').hidden = connected || !nativeInfo?.direct;
   $('machineInfo').hidden = !connected;
   store.saveSettings('cutCfg', cutCfg);
 }
@@ -864,6 +865,38 @@ async function disconnect() {
 $('btnConnect').onclick = connectUSB;
 $('btnSim').onclick = connectSim;
 $('btnBle').onclick = connectBLE;
+$('btnNative').onclick = connectNative;
+
+// ---- desktop app (native helper) ---------------------------------------------------------------
+let nativeInfo = null;
+async function connectNative() {
+  try {
+    const { devices, error } = await NativeTransport.devices();
+    if (!devices.length) {
+      alertDialog('No cutter found', (error ? error + '\n\n' : '') + 'Plug the cutter in with USB and switch it on. Close Silhouette Studio if it’s open.\n\nYou can also use Bluetooth.');
+      return;
+    }
+    if (devices.length > 1) log(`Found ${devices.length} cutters; using ${devices[0].name}`, 'sys');
+    transport = new NativeTransport(log);
+    transport.onDisconnect = () => disconnect();
+    const m = await transport.connect(devices[0]);
+    await afterConnect(m, false, 'direct USB');
+  } catch (e) { transport = null; log(e.message, 'err'); alertDialog('Couldn’t connect', e.message); }
+}
+async function initNative() {
+  nativeInfo = await NativeTransport.info();
+  if (!nativeInfo) return;
+  document.documentElement.classList.add('desktop-app');
+  log(`Desktop app ${nativeInfo.version} (${nativeInfo.platform})${nativeInfo.direct ? ` · direct USB via ${nativeInfo.driver || 'OS driver'}` : ''}`, 'sys');
+  // keep the helper alive while this window is open; it quits shortly after the last window closes
+  const keepAlive = () => { const ws = new WebSocket(`ws://${location.host}/api/alive`); ws.onclose = () => setTimeout(keepAlive, 2000); };
+  keepAlive();
+  if (nativeInfo.direct) {
+    $('btnNative').hidden = false;
+    $('btnConnect').classList.remove('primary');
+    $('btnConnect').textContent = 'WebUSB';
+  }
+}
 $('btnDisconnect').onclick = disconnect;
 navigator.usb?.addEventListener('disconnect', e => { if (transport?.device === e.device) { log('Cutter unplugged', 'err'); disconnect(); } });
 
@@ -990,6 +1023,7 @@ window.addEventListener('resize', resize);
 new ResizeObserver(resize).observe(canvas);
 (async () => {
   syncSheetUI(); syncCutUI(); updatePanel(); renderDesigns(); renderPages();
+  await initNative(); syncCutUI();
   document.querySelectorAll('.origin').forEach(e => { e.textContent = new URL('.', location.href).href; });
   try {
     const p = await store.loadProject();
@@ -1009,9 +1043,10 @@ new ResizeObserver(resize).observe(canvas);
 })();
 
 // ============================================================ installable app (PWA)
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// (not in the desktop app: it always serves the bundled copy)
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 let installPrompt = null;
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; $('btnInstall').hidden = false; });
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname)) return; installPrompt = e; $('btnInstall').hidden = false; });
 window.addEventListener('appinstalled', () => { $('btnInstall').hidden = true; toast('Installed. Find Sticker Studio with your apps.'); });
 $('btnInstall').onclick = async () => { if (!installPrompt) return; installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; $('btnInstall').hidden = true; };
 // opening a .stickers file from the OS (installed app)

@@ -56,6 +56,25 @@ Open the GitHub Pages site in **Chrome or Edge** on desktop. WebUSB isn't availa
 more slowly, so a full sheet takes a few extra seconds to send. The Linux script installs a udev rule that gives
 your user access to Silhouette cutters and detaches the kernel printer driver from them only. It prints how to undo it.
 
+### Desktop apps (Windows, macOS, Linux)
+
+Prefer a normal app? Grab one from the [Releases](https://github.com/ben-hawks/sticker-studio/releases) page.
+It bundles the whole app and opens it in its own Chrome/Edge window, so it works offline. On Windows and
+Linux it adds **Direct USB**, which talks to the cutter through the operating system's own printer driver.
+There's no Zadig, no driver swap, and other devices are left alone.
+
+| Platform | Download | Notes |
+|---|---|---|
+| Windows 10/11 | `StickerStudio-Setup-<ver>.exe` (or the portable `.zip`) | Installs per-user, no admin needed. Unsigned for now: on the SmartScreen prompt choose **More info → Run anyway**. Close Silhouette Studio before connecting. |
+| macOS 11+ (Intel & Apple Silicon) | `StickerStudio-<ver>-macos.zip` | Unzip and drag to Applications. Unsigned: the first time, right-click → **Open** (or System Settings → Privacy & Security → **Open Anyway**). USB uses WebUSB, which needs no setup on macOS. |
+| Ubuntu / Debian | `sticker-studio_<ver>_amd64.deb` (or `arm64`) | `sudo apt install ./sticker-studio_*.deb`. Adds a menu entry and a udev rule that lets you open Silhouette cutters (vendor IDs `0b4d` / `3844` only). |
+| Any other Linux | `sticker-studio-<ver>-linux-x86_64` (or `aarch64`) | `chmod +x` it, then run `./sticker-studio-*-linux-x86_64 --install` once. That adds a menu entry and, after a password prompt, the same udev rule. `--uninstall` removes everything. |
+
+The desktop app needs Chrome, Edge, Chromium or Brave to be installed (for its window). It runs a local server on
+`127.0.0.1:47816` that only accepts requests from its own window. It quits about 20 seconds after you close the last window.
+
+Build all of them from Linux or macOS with `native/build.sh` (needs Go, Python + Pillow, NSIS, `dpkg-deb`).
+
 ### Install as an app
 
 In Chrome or Edge, click **Install app** in the toolbar (or use the install icon in the address bar). Sticker Studio
@@ -96,6 +115,7 @@ js/cutter/machines.js       machine table, mats, ASF defaults, material presets
 js/cutter/gpgl.js           GP-GL command builders + job planner
 js/cutter/transport.js      WebUSB + Web Bluetooth transports, simulator
 sw.js, manifest.webmanifest offline / installable app
-tools/linux-setup.sh        one-time udev setup for USB on Linux
+tools/linux-setup.sh        one-time udev setup for USB on Linux (web version)
+native/                     desktop helper (Go): bundles the app, Direct USB via OS printer drivers, packaging
 js/cutter/driver.js         job runner (status polling, chunking, cancel/pause)
 ```

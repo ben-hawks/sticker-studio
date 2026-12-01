@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Sticker Studio
+Comment=Print-and-cut stickers with Silhouette cutters
+Exec=/usr/bin/sticker-studio
+Icon=sticker-studio
+Terminal=false
+Categories=Graphics;

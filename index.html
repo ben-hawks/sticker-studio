@@ -180,6 +180,7 @@
         <section class="card">
           <h3>2 · Cutter</h3>
           <div class="row wrap">
+            <button class="btn primary" id="btnNative" hidden title="Connect through your computer's own printer driver">Direct USB</button>
             <button class="btn primary" id="btnConnect">Connect USB</button>
             <button class="btn" id="btnBle" title="Connect over Bluetooth. No drivers needed.">Bluetooth</button>
             <button class="btn" id="btnSim" title="Run everything against a simulated Portrait 4">Simulator</button>
@@ -195,6 +196,7 @@
           <label>Machine profile <select id="inMachine"></select></label>
           <details class="help">
             <summary>Connection help</summary>
+            <p><b>Desktop app</b>: the <a href="https://github.com/ben-hawks/sticker-studio/releases" target="_blank" rel="noopener">Windows / macOS / Linux apps</a> add <b>Direct USB</b> through your computer’s own printer driver, with no driver changes needed.</p>
             <p><b>Bluetooth</b> needs no drivers on Windows, macOS, ChromeOS or Android (Chrome / Edge). Turn on the cutter’s Bluetooth and pick it from the list. Data is slower than USB, so large sheets take a little longer to start.</p>
             <p><b>USB on macOS</b> works as is. Quit Silhouette Studio first.</p>
             <p><b>USB on Windows</b> needs the cutter switched to the WinUSB driver once, with <a href="https://zadig.akeo.ie/" target="_blank" rel="noopener">Zadig</a>. Bluetooth avoids this step.</p>
