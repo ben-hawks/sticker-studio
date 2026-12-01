@@ -755,6 +755,9 @@ function syncCutUI() {
   setVal('inForce', cutCfg.force); setVal('inSpeed', cutCfg.speed); setVal('inDepth', cutCfg.depth); setVal('inPasses', cutCfg.passes);
   $('inForce').max = m.forceMax; $('inSpeed').max = cutCfg.feed === 'es' ? Math.min(10, m.speedMax) : m.speedMax;
   $('inAsfMode').value = cutCfg.asfMode; setVal('inCopies', cutCfg.copies);
+  $('asfModeHint').innerHTML = cutCfg.asfMode === 'af1'
+    ? '<b>Auto-load</b> hands each sheet over using the feeder’s media sensor: the feeder pushes the sheet until the sensor trips, and the cutter takes over after a short delay. Silhouette Studio only offers this in its hidden developer settings, so treat it as experimental. Try it if Standard loads sheets crooked or misses them.'
+    : '<b>Standard</b> is what Silhouette Studio uses: the cutter pulls each sheet in a fixed distance set for the paper size (Letter / A4), then reads the registration marks. Start with this one.';
   const connected = !!transport?.connected;
   $('btnCut').disabled = !connected || jobRunning;
   $('btnPause').disabled = !jobRunning; $('btnCancel').disabled = !jobRunning;
