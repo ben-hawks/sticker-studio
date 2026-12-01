@@ -6,6 +6,9 @@
   <title>Sticker Studio</title>
   <meta name="description" content="Print-and-cut sticker sheets for Silhouette Portrait / Cameo cutters, straight from the browser over WebUSB.">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <meta name="theme-color" content="#6d4aff">
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -29,6 +32,7 @@
         <button class="btn" id="btnZoomFit" title="Fit page">Fit</button>
         <button class="btn icon" id="btnZoomIn" title="Zoom in">+</button>
       </div>
+      <button class="btn" id="btnInstall" hidden title="Install Sticker Studio as an app">Install app</button>
       <div class="conn" id="connPill"><span class="dot"></span><span id="connText">No cutter</span></div>
     </div>
   </header>
@@ -176,7 +180,8 @@
         <section class="card">
           <h3>2 · Cutter</h3>
           <div class="row wrap">
-            <button class="btn primary" id="btnConnect">Connect cutter (USB)</button>
+            <button class="btn primary" id="btnConnect">Connect USB</button>
+            <button class="btn" id="btnBle" title="Connect over Bluetooth. No drivers needed.">Bluetooth</button>
             <button class="btn" id="btnSim" title="Run everything against a simulated Portrait 4">Simulator</button>
             <button class="btn" id="btnDisconnect" hidden>Disconnect</button>
           </div>
@@ -188,6 +193,13 @@
             <dt>ES mat</dt><dd id="miEs">–</dd>
           </dl>
           <label>Machine profile <select id="inMachine"></select></label>
+          <details class="help">
+            <summary>Connection help</summary>
+            <p><b>Bluetooth</b> needs no drivers on Windows, macOS, ChromeOS or Android (Chrome / Edge). Turn on the cutter’s Bluetooth and pick it from the list. Data is slower than USB, so large sheets take a little longer to start.</p>
+            <p><b>USB on macOS</b> works as is. Quit Silhouette Studio first.</p>
+            <p><b>USB on Windows</b> needs the cutter switched to the WinUSB driver once, with <a href="https://zadig.akeo.ie/" target="_blank" rel="noopener">Zadig</a>. Bluetooth avoids this step.</p>
+            <p><b>USB on Linux</b>: run this once, then replug the cutter:<br><code class="cmd">curl -fsSL <span class="origin"></span>tools/linux-setup.sh | sudo sh</code></p>
+          </details>
         </section>
 
         <section class="card">

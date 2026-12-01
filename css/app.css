@@ -143,6 +143,9 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .seg button.on { background: var(--accent); color: #fff; }
 .seg button:disabled { opacity: .4; cursor: not-allowed; }
 details { margin-top: 6px; }
+details.help p { font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+details.help b { color: var(--text); }
+code.cmd { display: block; margin-top: 4px; padding: 6px 8px; white-space: pre-wrap; word-break: break-all; user-select: all; }
 summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-bottom: 8px; }
 .hint { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
 .swatches { display: flex; gap: 6px; }

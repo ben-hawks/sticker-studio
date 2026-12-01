@@ -92,6 +92,76 @@ export class WebUSBTransport {
   get connected() { return !!this.device; }
 }
 
+// --- Web Bluetooth -----------------------------------------------------------------------
+// Cameo 4/5 and Portrait 3/4 carry the same GP-GL byte stream over a vendor GATT service.
+// Characteristic roles + handshake as used by inkscape-silhouette (BLETransport.py) / bob-takuya/cameo-cut.
+const BLE = {
+  SERVICE: 'e2088282-4fde-42f9-bb22-6ec3c7ed8f91',
+  WRITE:   '6d92661d-f429-4d67-929b-28e7a9780912',
+  READ:    '8dcf199a-30e7-4bd4-beb6-beb57dca866c',
+  CONTROL: '61490654-b5b4-458c-a867-9e15bc1471e0',
+  CHUNK: 20,
+};
+// advertised names look like "CAMEO 5", "CAMEO 5 PLUS", "Portrait4-xxxx"
+const BLE_NAMES = [
+  [/cameo ?5 ?alpha ?plus/i, 'cameo5a'], [/cameo ?5 ?alpha/i, 'cameo5a'], [/cameo ?5 ?plus/i, 'cameo5plus'],
+  [/cameo ?5/i, 'cameo5'], [/cameo ?pro ?mark ?2|mk ?ii/i, 'cameopromk2'], [/cameo ?4/i, 'cameo4'],
+  [/portrait ?4/i, 'portrait4'], [/portrait ?3/i, 'portrait3'],
+];
+
+export class WebBluetoothTransport {
+  static supported() { return typeof navigator !== 'undefined' && !!navigator.bluetooth; }
+
+  constructor(onLog) { this.log = onLog || (() => {}); this.q = new ByteQueue(); this.device = null; this.machine = null; this.chain = Promise.resolve(); }
+
+  async connect() {
+    const device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [BLE.SERVICE] }, { namePrefix: 'CAMEO' }, { namePrefix: 'Cameo' },
+                { namePrefix: 'Portrait' }, { namePrefix: 'PORTRAIT' }, { namePrefix: 'Silhouette' }],
+      optionalServices: [BLE.SERVICE],
+    });
+    this.log(`Bluetooth: connecting to ${device.name || 'cutter'}…`, 'sys');
+    device.addEventListener('gattserverdisconnected', () => {
+      if (this.device) this.log('Bluetooth disconnected', 'err');
+      this.device = null; this.onDisconnect?.();
+    });
+    const server = await device.gatt.connect();
+    let svc;
+    try { svc = await server.getPrimaryService(BLE.SERVICE); }
+    catch { server.disconnect(); throw new Error(`${device.name || 'This device'} doesn’t expose the Silhouette cutter service. Is it a Cameo 4/5 or Portrait 3/4?`); }
+    const [w, r, c] = await Promise.all([BLE.WRITE, BLE.READ, BLE.CONTROL].map(u => svc.getCharacteristic(u)));
+    // CONTROL carries movement events ("1"/"0"); replies to queries arrive on READ. Keep them separate.
+    await c.startNotifications().catch(() => {});
+    r.addEventListener('characteristicvaluechanged', e => {
+      const v = e.target.value; this.q.push(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    });
+    await r.startNotifications();
+    const init = new Uint8Array([ESC, 0x04]);
+    for (const ch of [c, r, w]) { try { await ch.writeValueWithResponse(init); } catch {} }
+    await sleep(1000);
+    this.q.clear();
+    this.device = device; this.w = w;
+    const hit = BLE_NAMES.find(([re]) => re.test(device.name || ''));
+    this.machine = hit ? MACHINES.find(m => m.id === hit[1]) : null;
+    this.log(`Bluetooth connected: ${device.name || 'cutter'}`, 'sys');
+    return this.machine;
+  }
+
+  // writes are serialised: 20-byte ATT payloads, each acknowledged
+  write(bytes) {
+    const job = this.chain.then(async () => {
+      if (!this.device) throw new Error('Not connected');
+      for (let o = 0; o < bytes.length; o += BLE.CHUNK) await this.w.writeValueWithResponse(bytes.subarray(o, o + BLE.CHUNK));
+    });
+    this.chain = job.catch(() => {});
+    return job;
+  }
+  read(timeout = 2000) { return this.q.readFrame(timeout); }
+  flush() { this.q.clear(); }
+  async close() { const d = this.device; this.device = null; try { d?.gatt.disconnect(); } catch {} }
+  get connected() { return !!this.device; }
+}
+
 // --- Simulator ---------------------------------------------------------------------------
 export class SimTransport {
   constructor(onLog, machineId = 'portrait4', opts = {}) {

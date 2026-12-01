@@ -23,7 +23,7 @@ Cameo 5, Cameo 5 Plus, Cameo Pro Mk II, Cameo 4 and Portrait 3 profiles are incl
   copy/paste stickers between them (Ctrl+C / Ctrl+V; PgUp / PgDn to switch pages).
 * **Print**: an exact-size PDF (300 dpi art plus vector registration marks), one sheet per page, with collated copies.
   Each sheet gets a small page number in its bottom margin so you can check the stack order.
-* **Cut** over WebUSB:
+* **Cut** over USB (WebUSB) or Bluetooth (Web Bluetooth):
   * **Auto Sheet Feeder**: runs every page × copies, up to 20 sheets and a 4.4 mm stack. Each sheet is loaded
     (`AF0`), its marks read, cut with that page's design, then ejected (`AH0`). A reverse-order option is included.
   * mats and the ES mat: cut the current page, or all pages with a pause to swap sheets in between
@@ -43,13 +43,23 @@ Open the GitHub Pages site in **Chrome or Edge** on desktop. WebUSB isn't availa
 2. **Print & Cut → Download PDF / Print…** Print at **100% / Actual size**.
 3. **Connect cutter (USB)**, choose the feed (ASF / ES mat / mat) and the material, then **Start cutting**.
 
-### USB driver notes
+### Connecting the cutter
 
-| OS | What to do |
-|---|---|
-| macOS | Works out of the box. Quit Silhouette Studio first so it doesn't hold the device. |
-| Windows | Windows binds the cutter to its "USB Printing Support" driver, which Chrome can't claim. Use [Zadig](https://zadig.akeo.ie/) to switch the cutter's interface to **WinUSB**. (Silhouette Studio stops seeing it until you switch back.) |
-| Linux / ChromeOS | Unload the `usblp` kernel module (`sudo rmmod usblp`) and give your user access to vendor `0b4d`, for example with the udev rule from [inkscape-silhouette](https://github.com/fablabnbg/inkscape-silhouette/blob/main/silhouette-udev.rules). |
+| | Bluetooth | USB |
+|---|---|---|
+| **Windows** | ✅ no setup | needs a one-time driver switch to WinUSB with [Zadig](https://zadig.akeo.ie/) (Silhouette Studio can't see the cutter over USB until you switch back) |
+| **macOS** | ✅ no setup | ✅ no setup. Quit Silhouette Studio first. |
+| **ChromeOS / Android** | ✅ no setup | ✅ usually works |
+| **Linux** | enable `chrome://flags` → *Experimental Web Platform features* | run once: `curl -fsSL https://<your-site>/tools/linux-setup.sh \| sudo sh`, then replug |
+
+**Bluetooth is the zero-setup option** on Cameo 4/5 and Portrait 3/4. It carries the same commands as USB, just
+more slowly, so a full sheet takes a few extra seconds to send. The Linux script installs a udev rule that gives
+your user access to Silhouette cutters and detaches the kernel printer driver from them only. It prints how to undo it.
+
+### Install as an app
+
+In Chrome or Edge, click **Install app** in the toolbar (or use the install icon in the address bar). Sticker Studio
+then runs in its own window, works offline, and opens `.stickers` project files.
 
 ## Run locally
 
@@ -84,6 +94,8 @@ js/geom/trace.js            mask → distance field → contour cut lines
 js/pdf.js                   tiny PDF writer (Flate raster + vector marks)
 js/cutter/machines.js       machine table, mats, ASF defaults, material presets
 js/cutter/gpgl.js           GP-GL command builders + job planner
-js/cutter/transport.js      WebUSB transport + simulator
+js/cutter/transport.js      WebUSB + Web Bluetooth transports, simulator
+sw.js, manifest.webmanifest offline / installable app
+tools/linux-setup.sh        one-time udev setup for USB on Linux
 js/cutter/driver.js         job runner (status polling, chunking, cancel/pause)
 ```

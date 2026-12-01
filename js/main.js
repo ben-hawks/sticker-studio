@@ -5,7 +5,7 @@ import { removeBackground, hasTransparency, makeCanvas } from './geom/trace.js';
 import { buildPDF } from './pdf.js';
 import { MACHINES, MATS, MATERIALS, machineById, USB_FILTERS, ASF_MAX_SHEETS } from './cutter/machines.js';
 import { planJob } from './cutter/gpgl.js';
-import { WebUSBTransport, SimTransport } from './cutter/transport.js';
+import { WebUSBTransport, WebBluetoothTransport, SimTransport } from './cutter/transport.js';
 import { Cutter, CancelledError } from './cutter/driver.js';
 import * as store from './store.js';
 
@@ -761,7 +761,7 @@ function syncCutUI() {
   const connected = !!transport?.connected;
   $('btnCut').disabled = !connected || jobRunning;
   $('btnPause').disabled = !jobRunning; $('btnCancel').disabled = !jobRunning;
-  $('btnConnect').hidden = connected; $('btnSim').hidden = connected; $('btnDisconnect').hidden = !connected;
+  $('btnConnect').hidden = $('btnBle').hidden = $('btnSim').hidden = connected; $('btnDisconnect').hidden = !connected;
   $('machineInfo').hidden = !connected;
   store.saveSettings('cutCfg', cutCfg);
 }
@@ -808,7 +808,24 @@ async function connectUSB() {
   } catch (e) {
     transport = null;
     if (e.name === 'NotFoundError') return; // chooser cancelled
-    log(e.message, 'err'); alertDialog('Couldn’t connect', e.message);
+    log(e.message, 'err');
+    alertDialog('Couldn’t connect over USB', e.message + (WebBluetoothTransport.supported() ? '\n\nTip: Bluetooth needs no drivers. Try the Bluetooth button instead.' : ''));
+  }
+}
+async function connectBLE() {
+  if (!WebBluetoothTransport.supported()) {
+    alertDialog('Web Bluetooth not available', 'Use Chrome or Edge on Windows, macOS, ChromeOS or Android.\n\nOn Linux, Web Bluetooth is behind a Chrome flag: open chrome://flags, enable “Experimental Web Platform features”, and restart Chrome.');
+    return;
+  }
+  try {
+    transport = new WebBluetoothTransport(log);
+    transport.onDisconnect = () => { if (transport?.connected === false) disconnect(); };
+    const m = await transport.connect();
+    await afterConnect(m, false, 'Bluetooth');
+  } catch (e) {
+    transport = null;
+    if (e.name === 'NotFoundError' && /cancel/i.test(e.message)) return; // chooser cancelled
+    log(e.message, 'err'); alertDialog('Couldn’t connect over Bluetooth', e.message);
   }
 }
 async function connectSim() {
@@ -824,7 +841,7 @@ async function connectSim() {
   await transport.connect();
   await afterConnect(transport.machine, true);
 }
-async function afterConnect(m, sim) {
+async function afterConnect(m, sim, via = 'USB') {
   cutter = new Cutter(transport, log);
   if (m) cutCfg.machineId = m.id;
   const fw = await cutter.identify().catch(() => null);
@@ -834,7 +851,7 @@ async function afterConnect(m, sim) {
   }
   $('miName').textContent = machine().name + (sim ? ' (simulated)' : '');
   $('miFw').textContent = fw || '–';
-  setConn(sim ? `Simulator · ${machine().name}` : machine().name, sim ? 'on sim' : 'on');
+  setConn(sim ? `Simulator · ${machine().name}` : `${machine().name} · ${via}`, sim ? 'on sim' : 'on');
   jobStatus('Ready. Print the sheet, then start cutting.');
   syncCutUI(); startPoll();
 }
@@ -846,6 +863,7 @@ async function disconnect() {
 }
 $('btnConnect').onclick = connectUSB;
 $('btnSim').onclick = connectSim;
+$('btnBle').onclick = connectBLE;
 $('btnDisconnect').onclick = disconnect;
 navigator.usb?.addEventListener('disconnect', e => { if (transport?.device === e.device) { log('Cutter unplugged', 'err'); disconnect(); } });
 
@@ -972,6 +990,7 @@ window.addEventListener('resize', resize);
 new ResizeObserver(resize).observe(canvas);
 (async () => {
   syncSheetUI(); syncCutUI(); updatePanel(); renderDesigns(); renderPages();
+  document.querySelectorAll('.origin').forEach(e => { e.textContent = new URL('.', location.href).href; });
   try {
     const p = await store.loadProject();
     if (p && p.designs?.length) { await loadProject(p); log('Restored your last session', 'sys'); }
@@ -988,3 +1007,17 @@ new ResizeObserver(resize).observe(canvas);
   } catch {}
   void USB_FILTERS;
 })();
+
+// ============================================================ installable app (PWA)
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; $('btnInstall').hidden = false; });
+window.addEventListener('appinstalled', () => { $('btnInstall').hidden = true; toast('Installed. Find Sticker Studio with your apps.'); });
+$('btnInstall').onclick = async () => { if (!installPrompt) return; installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; $('btnInstall').hidden = true; };
+// opening a .stickers file from the OS (installed app)
+if ('launchQueue' in window) {
+  window.launchQueue.setConsumer(async params => {
+    const f = params.files?.[0]; if (!f) return;
+    try { await loadProject(JSON.parse(await (await f.getFile()).text())); toast('Project opened'); } catch (err) { alertDialog('Couldn’t open project', err.message); }
+  });
+}
