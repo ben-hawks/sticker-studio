@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sticker Studio</title>
+  <meta name="description" content="Print-and-cut sticker sheets for Silhouette Portrait / Cameo cutters, straight from the browser over WebUSB.">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img src="assets/icon.svg" alt=""><span>Sticker Studio</span></div>
+    <div class="tb-group">
+      <label class="btn primary" title="Add images (PNG, JPG, WebP, SVG)">
+        <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif" multiple hidden>
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add images
+      </label>
+      <button class="btn" id="btnOpen" title="Open project">Open</button>
+      <input type="file" id="openInput" accept=".stickers,.json,application/json" hidden>
+      <button class="btn" id="btnSave" title="Save project (Ctrl+S)">Save</button>
+      <span class="sep"></span>
+      <button class="btn icon" id="btnUndo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+      <button class="btn icon" id="btnRedo" title="Redo (Ctrl+Shift+Z)"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+    </div>
+    <div class="tb-group right">
+      <div class="zoom">
+        <button class="btn icon" id="btnZoomOut" title="Zoom out">−</button>
+        <button class="btn" id="btnZoomFit" title="Fit page">Fit</button>
+        <button class="btn icon" id="btnZoomIn" title="Zoom in">+</button>
+      </div>
+      <div class="conn" id="connPill"><span class="dot"></span><span id="connText">No cutter</span></div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel left">
+      <div class="panel-head"><h2>Designs</h2><span class="muted" id="designCount"></span></div>
+      <div class="designs" id="designList"></div>
+      <div class="drop-hint" id="dropHint">
+        <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        <p>Drop sticker art here<br><span class="muted">PNG with transparency works best. Plain backgrounds are removed automatically.</span></p>
+      </div>
+    </aside>
+
+    <section class="stage" id="stage">
+      <canvas id="view"></canvas>
+      <div class="stage-bar">
+        <span id="sheetInfo"></span>
+        <span id="issues" class="issues"></span>
+      </div>
+      <div class="toast" id="toast"></div>
+    </section>
+
+    <aside class="panel right">
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="sticker" class="active">Sticker</button>
+        <button role="tab" data-tab="sheet">Sheet</button>
+        <button role="tab" data-tab="cut">Print &amp; Cut</button>
+      </nav>
+
+      <!-- STICKER -->
+      <div class="tabpane active" data-pane="sticker">
+        <div id="noSel" class="empty">
+          <p>Select a sticker on the sheet to edit it, or add images from the left.</p>
+        </div>
+        <div id="selPane" hidden>
+          <section class="card">
+            <h3>Placement <span class="muted" id="selCount"></span></h3>
+            <div class="grid2">
+              <label>Width <span class="unit-in"><input type="number" id="inW" step="0.5" min="5"><i>mm</i></span></label>
+              <label>Height <span class="unit-in"><input type="number" id="inH" step="0.5" min="5"><i>mm</i></span></label>
+              <label>X <span class="unit-in"><input type="number" id="inX" step="0.5"><i>mm</i></span></label>
+              <label>Y <span class="unit-in"><input type="number" id="inY" step="0.5"><i>mm</i></span></label>
+              <label>Rotate <span class="unit-in"><input type="number" id="inR" step="1"><i>°</i></span></label>
+              <label>&nbsp;<button class="btn small" id="btnRot90">Rotate 90°</button></label>
+            </div>
+            <div class="row wrap">
+              <button class="btn small" id="btnDup">Duplicate</button>
+              <button class="btn small" id="btnFill">Fill sheet with copies</button>
+              <button class="btn small danger" id="btnDel">Delete</button>
+            </div>
+          </section>
+
+          <section class="card">
+            <h3>Cut line <span class="muted">(applies to every copy of this design)</span></h3>
+            <div class="seg" id="segShape">
+              <button data-v="contour" class="on">Contour</button>
+              <button data-v="rounded">Rounded</button>
+              <button data-v="rect">Square</button>
+              <button data-v="circle">Circle</button>
+            </div>
+            <label class="slider">Border / offset <output id="oOffset"></output>
+              <input type="range" id="inOffset" min="0" max="10" step="0.25"></label>
+            <label class="slider" id="rowCorner">Corner radius <output id="oCorner"></output>
+              <input type="range" id="inCorner" min="0" max="15" step="0.5"></label>
+            <label class="slider" id="rowSmooth">Smoothing <output id="oSmooth"></output>
+              <input type="range" id="inSmooth" min="0" max="4" step="1"></label>
+            <details>
+              <summary>Edge detection</summary>
+              <label class="check"><input type="checkbox" id="inRemoveBg"> Remove solid background (for JPGs / no transparency)</label>
+              <label class="slider">Background tolerance <output id="oTol"></output>
+                <input type="range" id="inTol" min="5" max="120" step="1"></label>
+              <label class="slider">Alpha threshold <output id="oAlpha"></output>
+                <input type="range" id="inAlpha" min="1" max="254" step="1"></label>
+            </details>
+          </section>
+
+          <section class="card">
+            <h3>Border fill</h3>
+            <div class="row">
+              <div class="swatches" id="borderSwatches">
+                <button data-c="#ffffff" title="White" style="--c:#fff"></button>
+                <button data-c="none" title="None (cut on the art edge)" class="none"></button>
+                <button data-c="#000000" title="Black" style="--c:#000"></button>
+              </div>
+              <input type="color" id="inBorderColor" title="Custom colour">
+            </div>
+            <label class="slider">Bleed past cut line <output id="oBleed"></output>
+              <input type="range" id="inBleed" min="0" max="2" step="0.1"></label>
+            <p class="hint">Bleed prints the border colour slightly past the cut line, so a small registration error never shows a hairline of white.</p>
+          </section>
+        </div>
+      </div>
+
+      <!-- SHEET -->
+      <div class="tabpane" data-pane="sheet">
+        <section class="card">
+          <h3>Page</h3>
+          <label>Paper size <select id="inPage"></select></label>
+          <label class="check"><input type="checkbox" id="inShowCut" checked> Show cut lines</label>
+        </section>
+        <section class="card">
+          <h3>Registration marks</h3>
+          <label class="check"><input type="checkbox" id="inRM" checked> Print registration marks (required for print &amp; cut)</label>
+          <div class="grid2">
+            <label>Inset <span class="unit-in"><input type="number" id="inRMInset" step="0.5" min="5" max="30"><i>mm</i></span></label>
+            <label>Length <span class="unit-in"><input type="number" id="inRMLen" step="1" min="10" max="30"><i>mm</i></span></label>
+            <label>Thickness <span class="unit-in"><input type="number" id="inRMThick" step="0.1" min="0.3" max="1.5"><i>mm</i></span></label>
+          </div>
+          <p class="hint">Defaults match Silhouette Studio (10 mm inset, 20 mm length, 0.5 mm line). The hatched corners must stay clear of artwork.</p>
+        </section>
+        <section class="card">
+          <h3>Layout</h3>
+          <label>Gap between stickers <span class="unit-in"><input type="number" id="inGap" step="0.5" min="0" max="20"><i>mm</i></span></label>
+          <div class="row wrap">
+            <button class="btn small" id="btnArrange">Arrange in rows</button>
+            <button class="btn small danger" id="btnClear">Clear sheet</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- CUT -->
+      <div class="tabpane" data-pane="cut">
+        <section class="card">
+          <h3>1 · Print</h3>
+          <div class="row">
+            <label class="grow">Copies <input type="number" id="inCopies" min="1" max="100" value="1"></label>
+            <button class="btn" id="btnPdf">Download PDF</button>
+            <button class="btn primary" id="btnPrint">Print…</button>
+          </div>
+          <p class="hint">Print at <b>Actual size / 100%</b>. Turn off “fit to page”. For the Auto Sheet Feeder, print one copy per sheet you plan to cut.</p>
+        </section>
+
+        <section class="card">
+          <h3>2 · Cutter</h3>
+          <div class="row wrap">
+            <button class="btn primary" id="btnConnect">Connect cutter (USB)</button>
+            <button class="btn" id="btnSim" title="Run everything against a simulated Portrait 4">Simulator</button>
+            <button class="btn" id="btnDisconnect" hidden>Disconnect</button>
+          </div>
+          <dl class="kv" id="machineInfo" hidden>
+            <dt>Machine</dt><dd id="miName">–</dd>
+            <dt>Firmware</dt><dd id="miFw">–</dd>
+            <dt>Status</dt><dd id="miStatus">–</dd>
+            <dt>Tool</dt><dd id="miTool">–</dd>
+            <dt>ES mat</dt><dd id="miEs">–</dd>
+          </dl>
+          <label>Machine profile <select id="inMachine"></select></label>
+        </section>
+
+        <section class="card">
+          <h3>3 · Feed</h3>
+          <div class="seg" id="segFeed">
+            <button data-v="asf">Auto Sheet Feeder</button>
+            <button data-v="es">ES mat</button>
+            <button data-v="mat">Sticky mat</button>
+            <button data-v="none">No mat</button>
+          </div>
+          <div id="feedAsf" class="feedopt">
+            <label>Sheets to cut <input type="number" id="inSheets" min="1" max="20" value="1"></label>
+            <label>Load method <select id="inAsfMode">
+              <option value="af0">Standard (AF0)</option>
+              <option value="af1">Auto-load (AF1)</option>
+            </select></label>
+            <p class="hint">Stack printed sheets face-up in the feeder. Each sheet is loaded, its marks read, cut, then ejected.</p>
+          </div>
+          <div id="feedMat" class="feedopt">
+            <label>Mat <select id="inMat"></select></label>
+          </div>
+          <div id="feedEs" class="feedopt">
+            <p class="hint">Fit the protection sheet, place the printed sheet on the top-left mark, press the ES mat’s power button, then load it into the cutter. The app turns on the cutter’s electrostatic grip (<code>TR0,1</code>) and limits speed to 10 cm/s.</p>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3>4 · Material</h3>
+          <label>Preset <select id="inMaterial"></select></label>
+          <div class="grid2">
+            <label>Force <input type="number" id="inForce" min="1" max="40"></label>
+            <label>Speed <span class="unit-in"><input type="number" id="inSpeed" min="1" max="30"><i>cm/s</i></span></label>
+            <label>Blade depth <input type="number" id="inDepth" min="1" max="10"></label>
+            <label>Passes <input type="number" id="inPasses" min="1" max="5"></label>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3>5 · Cut</h3>
+          <div class="row wrap">
+            <button class="btn primary big" id="btnCut" disabled>Start cutting</button>
+            <button class="btn" id="btnPause" disabled>Pause</button>
+            <button class="btn danger" id="btnCancel" disabled>Cancel</button>
+          </div>
+          <div class="progress"><div id="progBar"></div></div>
+          <p id="jobStatus" class="status-line">Connect a cutter or use the simulator.</p>
+          <details>
+            <summary>Command log &amp; console</summary>
+            <div class="log" id="log"></div>
+            <form class="row" id="consoleForm">
+              <input type="text" id="consoleIn" placeholder="Raw GP-GL, e.g. FG or TR1 (ETX added)" autocomplete="off">
+              <button class="btn small">Send</button>
+            </form>
+          </details>
+        </section>
+      </div>
+    </aside>
+  </main>
+
+  <dialog id="dlg"><form method="dialog"><h3 id="dlgTitle"></h3><p id="dlgBody"></p>
+    <div class="row end"><button class="btn" value="cancel" id="dlgCancel">Cancel</button><button class="btn primary" value="ok" id="dlgOk">OK</button></div></form></dialog>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
