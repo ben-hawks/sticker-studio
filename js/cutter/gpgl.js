@@ -123,7 +123,9 @@ export function planJob(o) {
       // Studio picks feed distances by feeder model, not page size: the A4/Letter feeder is always "letter".
       const f = machine.asf === 'a3' ? ASF_FEED.a3 : ASF_FEED.letter;
       steps.push({ t: 'wait', ok: [0, 2], msg: 'Waiting for the cutter to be ready…', timeout: 60000 });
-      if (o.asfMode === 'af1') steps.push({ t: 'cmd', c: [cmd.asfAutoload(ASF_AF1, machine.af1Short)], label: 'ASF auto-load' });
+      // AF1 (sensor auto-load) is Studio's default: CutJob_helpers.sheet_feeder_af1 is initialised to true.
+      // AF0 (fixed distance) is only used via the developer panel's "AF0 Command override".
+      if (o.asfMode !== 'af0') steps.push({ t: 'cmd', c: [cmd.asfAutoload(ASF_AF1, machine.af1Short)], label: 'ASF auto-load' });
       else steps.push({ t: 'cmd', c: [cmd.asfLoad({ ...ASF_DEFAULTS, ...f })], label: 'ASF load sheet' });
       steps.push({ t: 'wait', ok: [0], msg: 'Waiting for the sheet feeder to load a sheet…', timeout: 90000 });
     } else if (s === 0) {

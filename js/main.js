@@ -3,7 +3,7 @@ import { PAGES, DEFAULT_CUT, DEFAULT_BORDER, designPathsLocal, transformPts, sti
   setInteractive, setTraceListener, rectsOverlap } from './sheet.js';
 import { removeBackground, hasTransparency, makeCanvas } from './geom/trace.js';
 import { buildPDF } from './pdf.js';
-import { MACHINES, MATS, MATERIALS, machineById, USB_FILTERS, ASF_MAX_SHEETS, ASF_FEED, ASF_DEFAULTS, asfUnload } from './cutter/machines.js';
+import { MACHINES, MATS, MATERIALS, machineById, USB_FILTERS, ASF_MAX_SHEETS, ASF_FEED, ASF_DEFAULTS, ASF_AF1, asfUnload } from './cutter/machines.js';
 import { planJob, cmd } from './cutter/gpgl.js';
 import { WebUSBTransport, WebBluetoothTransport, NativeTransport, SimTransport } from './cutter/transport.js';
 import { Cutter, CancelledError } from './cutter/driver.js';
@@ -32,8 +32,9 @@ let selection = new Set();
 
 const cutCfg = Object.assign({
   machineId: 'portrait4', feed: 'asf', matKey: 'm8_5x12', materialId: 'sticker_white',
-  force: 14, speed: 8, depth: 2, passes: 1, accel: 3, asfMode: 'af0', copies: 1, reverse: false, cutPages: 'current',
+  force: 14, speed: 8, depth: 2, passes: 1, accel: 3, asfMode: 'af1', copies: 1, reverse: false, cutPages: 'current',
 }, store.loadSettings('cutCfg'));
+if (!cutCfg.asfModeV2) { cutCfg.asfMode = 'af1'; cutCfg.asfModeV2 = true; } // 0.1.1 and earlier defaulted to AF0
 
 // ============================================================ view
 const canvas = $('view'), ctx = canvas.getContext('2d');
@@ -756,8 +757,8 @@ function syncCutUI() {
   $('inForce').max = m.forceMax; $('inSpeed').max = cutCfg.feed === 'es' ? Math.min(10, m.speedMax) : m.speedMax;
   $('inAsfMode').value = cutCfg.asfMode; setVal('inCopies', cutCfg.copies);
   $('asfModeHint').innerHTML = cutCfg.asfMode === 'af1'
-    ? '<b>Auto-load</b> hands each sheet over using the feeder’s media sensor: the feeder pushes the sheet until the sensor trips, and the cutter takes over after a short delay. Silhouette Studio only offers this in its hidden developer settings, so treat it as experimental. Try it if Standard loads sheets crooked or misses them.'
-    : '<b>Standard</b> is what Silhouette Studio uses: the cutter pulls each sheet in a fixed distance set for the paper size (Letter / A4), then reads the registration marks. Start with this one.';
+    ? '<b>Auto-load</b> is what Silhouette Studio uses: the feeder pushes the sheet until its sensor detects the edge, then the cutter pulls it in and lines it up. Start with this one.'
+    : '<b>Fixed distance</b> pulls each sheet in a set distance without waiting for the feeder’s sensor. Studio only uses this as a developer override, so try it only if auto-load misbehaves.';
   const connected = !!transport?.connected;
   $('btnCut').disabled = !connected || jobRunning;
   $('btnPause').disabled = !jobRunning; $('btnCancel').disabled = !jobRunning;
@@ -874,7 +875,8 @@ async function asfTest(kind) {
   const m = machine();
   const steps = kind === 'load'
     ? [{ t: 'wait', ok: [0, 2], msg: 'Waiting for the cutter to be ready…', timeout: 30000 },
-       { t: 'cmd', c: [cmd.asfLoad({ ...ASF_DEFAULTS, ...(m.asf === 'a3' ? ASF_FEED.a3 : ASF_FEED.letter) })], label: 'ASF load sheet' },
+       { t: 'cmd', c: [cutCfg.asfMode === 'af1' ? cmd.asfAutoload(ASF_AF1, m.af1Short)
+         : cmd.asfLoad({ ...ASF_DEFAULTS, ...(m.asf === 'a3' ? ASF_FEED.a3 : ASF_FEED.letter) })], label: 'ASF load sheet' },
        { t: 'wait', ok: [0], msg: 'Loading a sheet…', timeout: 90000 }]
     : [{ t: 'cmd', c: [cmd.asfUnload(asfUnload(m).length, asfUnload(m).speed)], label: 'eject sheet' },
        { t: 'wait', ok: [0, 2], msg: 'Ejecting…', timeout: 60000 }];
