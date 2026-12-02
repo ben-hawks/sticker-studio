@@ -4,7 +4,7 @@ import { PAGES, DEFAULT_CUT, DEFAULT_BORDER, designPathsLocal, transformPts, sti
 import { removeBackground, hasTransparency, makeCanvas } from './geom/trace.js';
 import { buildPDF } from './pdf.js';
 import { MACHINES, MATS, MATERIALS, machineById, USB_FILTERS, ASF_MAX_SHEETS, ASF_FEED, ASF_DEFAULTS, ASF_AF1, asfUnload } from './cutter/machines.js';
-import { planJob, cmd } from './cutter/gpgl.js';
+import { planJob, cmd, asfPreLoad, asfLoadCommand, asfParams } from './cutter/gpgl.js';
 import { WebUSBTransport, WebBluetoothTransport, NativeTransport, SimTransport } from './cutter/transport.js';
 import { Cutter, CancelledError } from './cutter/driver.js';
 import * as store from './store.js';
@@ -756,6 +756,7 @@ function syncCutUI() {
   setVal('inForce', cutCfg.force); setVal('inSpeed', cutCfg.speed); setVal('inDepth', cutCfg.depth); setVal('inPasses', cutCfg.passes);
   $('inForce').max = m.forceMax; $('inSpeed').max = cutCfg.feed === 'es' ? Math.min(10, m.speedMax) : m.speedMax;
   $('inAsfMode').value = cutCfg.asfMode; setVal('inCopies', cutCfg.copies);
+  if (!$('asfTune').contains(document.activeElement)) renderAsfTune();
   $('asfModeHint').innerHTML = cutCfg.asfMode === 'af1'
     ? '<b>Auto-load</b> is what Silhouette Studio uses: the feeder pushes the sheet until its sensor detects the edge, then the cutter pulls it in and lines it up. Start with this one.'
     : '<b>Fixed distance</b> pulls each sheet in a set distance without waiting for the feeder’s sensor. Studio only uses this as a developer override, so try it only if auto-load misbehaves.';
@@ -887,8 +888,8 @@ async function asfTest(kind) {
   const m = machine();
   const steps = kind === 'load'
     ? [{ t: 'wait', ok: [0, 2], msg: 'Waiting for the cutter to be ready…', timeout: 30000 },
-       { t: 'cmd', c: [cutCfg.asfMode === 'af1' ? cmd.asfAutoload(ASF_AF1, m.af1Short)
-         : cmd.asfLoad({ ...ASF_DEFAULTS, ...(m.asf === 'a3' ? ASF_FEED.a3 : ASF_FEED.letter) })], label: 'ASF load sheet' },
+       { t: 'cmd', c: asfPreLoad(), label: 'prepare for sheet' },
+       { t: 'cmd', c: [asfLoadCommand(m, cutCfg.asfMode, cutCfg.asfTune)], label: 'ASF load sheet' },
        { t: 'wait', ok: [0], msg: 'Loading a sheet…', timeout: 90000 }]
     : [{ t: 'cmd', c: [cmd.asfUnload(asfUnload(m).length, asfUnload(m).speed)], label: 'eject sheet' },
        { t: 'wait', ok: [0, 2], msg: 'Ejecting…', timeout: 60000 }];
@@ -901,6 +902,34 @@ async function asfTest(kind) {
   finally { jobRunning = false; syncCutUI(); }
 }
 $('btnAsfLoad').onclick = () => asfTest('load');
+
+// Feeder fine-tuning. Labels follow Studio's developer panel ("Sheet feeder testing").
+const ASF_TUNE_FIELDS = {
+  af1: [['sensorDistance', 'Sensor distance', 'How far the sheet goes past the feeder’s sensor'], ['moveAmount', 'Move amount', ''],
+        ['sensorTime', 'Sensor delay (0.1 s)', 'Wait after the sensor trips before the cutter pulls'], ['plotterSpeed', 'Cutter loading speed', ''],
+        ['asfSpeed', 'Feeder loading speed', ''], ['feedSpeed', 'Feed speed', '']],
+  af0: [['feedIn', 'Feed in (mm)', 'Distance to feed the sheet into the cutter'], ['feedOut', 'Feed out (mm)', 'Distance to feed it back out'],
+        ['distance', 'Sensor distance (mm)', 'From the feeder’s sensor to where the sheet stops'], ['sensorTime', 'Sensor delay (0.1 s)', ''],
+        ['cutterSpeed', 'Cutter loading speed', ''], ['asfSpeed', 'Feeder loading speed', '']],
+};
+function renderAsfTune() {
+  const box = $('asfTune'); box.innerHTML = '';
+  const mode = cutCfg.asfMode === 'af0' ? 'af0' : 'af1';
+  const short = machine().af1Short && mode === 'af1';
+  const vals = asfParams(machine(), cutCfg.asfTune || {})[mode];
+  for (const [key, label, tip] of ASF_TUNE_FIELDS[mode]) {
+    if (short && ['moveAmount', 'feedSpeed'].includes(key)) continue; // older machines take 4 values
+    const l = document.createElement('label'); l.title = tip; l.textContent = label;
+    const inp = document.createElement('input'); inp.type = 'number'; inp.min = 0; inp.max = 1000; inp.value = vals[key];
+    inp.onchange = () => {
+      const v = Math.round(parseFloat(inp.value)); if (!Number.isFinite(v)) return;
+      cutCfg.asfTune = cutCfg.asfTune || {}; cutCfg.asfTune[mode] = { ...(cutCfg.asfTune[mode] || {}), [key]: v };
+      store.saveSettings('cutCfg', cutCfg); log(`Feeder: ${label} = ${v} → ${asfLoadCommand(machine(), cutCfg.asfMode, cutCfg.asfTune)}`, 'sys');
+    };
+    l.appendChild(inp); box.appendChild(l);
+  }
+}
+$('btnAsfTuneReset').onclick = () => { cutCfg.asfTune = {}; store.saveSettings('cutCfg', cutCfg); renderAsfTune(); toast('Feeder settings reset to Studio defaults'); };
 $('btnAsfEject').onclick = () => asfTest('eject');
 
 // ---- desktop app (native helper) ---------------------------------------------------------------
@@ -982,7 +1011,7 @@ $('btnCut').onclick = async () => {
   const plan = planJob({
     machine: m, feed: cutCfg.feed, matKey: cutCfg.feed === 'es' ? m.mats.find(k => MATS[k].es) : cutCfg.matKey,
     material, sheets, page: state.page, regmarks: state.rm,
-    asfMode: cutCfg.asfMode,
+    asfMode: cutCfg.asfMode, asfTune: cutCfg.asfTune,
   });
   if (cutCfg.feed === 'es' && machine().es) {
     const sn = await cutter.sensors().catch(() => null);

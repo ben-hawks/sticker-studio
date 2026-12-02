@@ -19,7 +19,7 @@ export const cmd = {
   orientation: n => [`FN${n}`, `TB50,${n}`],
   asfLoad: (p) => `AF0,${p.feedIn},${p.feedOut},${p.cutterSpeed},${p.distance},${p.asfSpeed},${p.sensorTime}`,
   asfAutoload: (p, short) => short
-    ? `AF1,${p.plotterSpeed},${p.sensorDistanceLegacy},${p.asfSpeed},${p.sensorTimeLegacy}`
+    ? `AF1,${p.plotterSpeed},${p.sensorDistance},${p.asfSpeed},${p.sensorTime}`
     : `AF1,${p.plotterSpeed},${p.sensorDistance},${p.asfSpeed},${p.sensorTime},${p.moveAmount},${p.feedSpeed}`,
   asfUnload: (len, speed) => `AH0,${len},${speed}`,
   move: (xMm, yMm) => `M${su(yMm)},${su(xMm)}`,
@@ -31,6 +31,25 @@ export const cmd = {
   version: () => 'FG',
   testCut: () => 'FH',
 };
+
+// ---- Auto Sheet Feeder ------------------------------------------------------------------------
+// Setup sent before each load (Studio configures orientation/condition before the sheet_feeder_load step).
+export const asfPreLoad = () => [cmd.mat(0), ...cmd.orientation(0)];
+
+/** Studio's default feeder parameters for a machine; tune = user overrides (same keys). */
+export function asfParams(machine, tune = {}) {
+  const fixed = machine.asf === 'a3' ? ASF_FEED.a3 : ASF_FEED.letter; // by feeder model, like Studio
+  return {
+    af1: { ...ASF_AF1, ...(machine.af1Short ? { sensorDistance: ASF_AF1.sensorDistanceLegacy, sensorTime: ASF_AF1.sensorTimeLegacy } : {}), ...(tune.af1 || {}) },
+    af0: { ...ASF_DEFAULTS, ...fixed, ...(tune.af0 || {}) },
+  };
+}
+// AF1 (sensor auto-load) is Studio's default: CutJob_helpers.sheet_feeder_af1 is initialised to true.
+// AF0 (fixed distance) is only used via the developer panel's "AF0 Command override".
+export function asfLoadCommand(machine, mode, tune) {
+  const p = asfParams(machine, tune);
+  return mode === 'af0' ? cmd.asfLoad(p.af0) : cmd.asfAutoload(p.af1, machine.af1Short);
+}
 
 // Tool / material setup. Follows the sequence inkscape-silhouette has field-tested on Cameo 4/5 + Portrait 4,
 // plus APS (tool-up speed) used by Cameo 5 / Portrait 4.
@@ -121,12 +140,13 @@ export function planJob(o) {
       steps.push({ t: 'wait', ok: [0], msg: 'Waiting for the next sheet to be loaded…', timeout: 600000 });
     } else if (o.feed === 'asf') {
       // Studio picks feed distances by feeder model, not page size: the A4/Letter feeder is always "letter".
-      const f = machine.asf === 'a3' ? ASF_FEED.a3 : ASF_FEED.letter;
       steps.push({ t: 'wait', ok: [0, 2], msg: 'Waiting for the cutter to be ready…', timeout: 60000 });
+      // Studio sets up the cutter (condition, orientation) before loading; make sure no mat type is left over
+      // from an earlier mat / ES-mat job, or the cutter may treat the incoming sheet as a mat.
+      steps.push({ t: 'cmd', c: asfPreLoad(), label: 'prepare for sheet' });
       // AF1 (sensor auto-load) is Studio's default: CutJob_helpers.sheet_feeder_af1 is initialised to true.
       // AF0 (fixed distance) is only used via the developer panel's "AF0 Command override".
-      if (o.asfMode !== 'af0') steps.push({ t: 'cmd', c: [cmd.asfAutoload(ASF_AF1, machine.af1Short)], label: 'ASF auto-load' });
-      else steps.push({ t: 'cmd', c: [cmd.asfLoad({ ...ASF_DEFAULTS, ...f })], label: 'ASF load sheet' });
+      steps.push({ t: 'cmd', c: [asfLoadCommand(machine, o.asfMode, o.asfTune)], label: 'ASF load sheet' });
       steps.push({ t: 'wait', ok: [0], msg: 'Waiting for the sheet feeder to load a sheet…', timeout: 90000 });
     } else if (s === 0) {
       steps.push({ t: 'wait', ok: [0], msg: mat.es

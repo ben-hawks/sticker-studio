@@ -224,6 +224,12 @@
               <button class="btn small" id="btnAsfLoad" disabled title="Feed one sheet into the cutter, to test the feeder">Test: load one sheet</button>
               <button class="btn small" id="btnAsfEject" disabled title="Eject the sheet that's in the cutter">Eject</button>
             </div>
+            <details class="help" id="asfTuneBox">
+              <summary>Fine-tune feeder</summary>
+              <p>Studio’s defaults for your machine are filled in. If sheets stop short of the cutter (and it reports a jam), increase the distance; if they go in crooked or too far, lower it. Changes apply to the test button and to jobs.</p>
+              <div class="grid2" id="asfTune"></div>
+              <div class="row"><button class="btn small" id="btnAsfTuneReset">Reset to Studio defaults</button></div>
+            </details>
             <p class="hint">Load the printed stack face-up so page 1 feeds first; the page numbers in the margin let you check. Each sheet is loaded, its marks read, cut, then ejected. Max 20 sheets and a 4.4 mm stack.</p>
           </div>
           <div id="feedPages" class="feedopt">
