@@ -4,7 +4,7 @@ import { PAGES, DEFAULT_CUT, DEFAULT_BORDER, designPathsLocal, transformPts, sti
 import { removeBackground, hasTransparency, makeCanvas } from './geom/trace.js';
 import { buildPDF } from './pdf.js';
 import { MACHINES, MATS, MATERIALS, machineById, USB_FILTERS, ASF_MAX_SHEETS, ASF_FEED, ASF_DEFAULTS, ASF_AF1, asfUnload } from './cutter/machines.js';
-import { planJob, cmd, asfPreLoad, asfLoadCommand, asfParams, regmarkCommands, regmarkSpec } from './cutter/gpgl.js';
+import { planJob, cmd, asfPreLoad, asfLoadCommand, asfParams, regmarkCommands, regmarkSpec, FEEDER_BOTTOM_INSET_MM } from './cutter/gpgl.js';
 import { WebUSBTransport, WebBluetoothTransport, NativeTransport, SimTransport } from './cutter/transport.js';
 import { Cutter, CancelledError } from './cutter/driver.js';
 import * as store from './store.js';
@@ -611,6 +611,8 @@ $('inPage').onchange = e => { state.pageKey = e.target.value; state.page = { ...
 $('inShowCut').onchange = e => { state.showCut = e.target.checked; render(); };
 $('inRM').onchange = e => { state.rm.enabled = e.target.checked; commit(); render(); };
 onNum('inRMInset', v => { state.rm.insetMm = clamp(v, 5, 30); });
+onNum('inRMBottom', v => { state.rm.bottomInsetMm = clamp(v, 5, 60); });
+$('btnRMFeeder').onclick = () => { state.rm.bottomInsetMm = FEEDER_BOTTOM_INSET_MM; syncSheetUI(); commit(); render(); toast(`Bottom inset set to ${FEEDER_BOTTOM_INSET_MM} mm. Reprint the sheet.`); };
 onNum('inRMLen', v => { state.rm.lengthMm = clamp(v, 10, 30); });
 onNum('inRMThick', v => { state.rm.thicknessMm = clamp(v, 0.3, 1.5); });
 onNum('inGap', v => { state.gap = clamp(v, 0, 20); });
@@ -622,7 +624,7 @@ $('btnClear').onclick = async () => {
 };
 function syncSheetUI() {
   $('inPage').value = state.pageKey; $('inRM').checked = state.rm.enabled;
-  setVal('inRMInset', state.rm.insetMm); setVal('inRMLen', state.rm.lengthMm); setVal('inRMThick', state.rm.thicknessMm); setVal('inGap', state.gap);
+  setVal('inRMInset', state.rm.insetMm); setVal('inRMBottom', state.rm.bottomInsetMm ?? state.rm.insetMm); setVal('inRMLen', state.rm.lengthMm); setVal('inRMThick', state.rm.thicknessMm); setVal('inGap', state.gap);
 }
 
 // ============================================================ history + persistence
@@ -1010,6 +1012,9 @@ $('btnCut').onclick = async () => {
   let order = collate(usePages);
   if (cutCfg.reverse && cutCfg.feed === 'asf') order = order.reverse();
   if (cutCfg.feed === 'asf' && !await confirmFeederPath()) return;
+  if (cutCfg.feed === 'asf' && state.rm.enabled && (state.rm.bottomInsetMm ?? state.rm.insetMm) < 25 &&
+      !await confirmDialog('Bottom marks may be out of reach',
+        `Without a mat, the cutter can’t reach registration marks this close to the bottom edge (the sheet slips out of its rollers). Set the bottom inset to ${FEEDER_BOTTOM_INSET_MM} mm on the Sheet tab (“Use feeder margins”) and reprint.`, 'Cut anyway')) return;
   if (cutCfg.feed === 'asf' && order.length > ASF_MAX_SHEETS) {
     alertDialog('Too many sheets', `${order.length} sheets is more than the Auto Sheet Feeder holds (${ASF_MAX_SHEETS} max). Reduce the pages or copies, and run the rest as a second batch.`);
     return;

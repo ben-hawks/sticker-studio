@@ -151,7 +151,10 @@
             <label>Inset <span class="unit-in"><input type="number" id="inRMInset" step="0.5" min="5" max="30"><i>mm</i></span></label>
             <label>Length <span class="unit-in"><input type="number" id="inRMLen" step="1" min="10" max="30"><i>mm</i></span></label>
             <label>Thickness <span class="unit-in"><input type="number" id="inRMThick" step="0.1" min="0.3" max="1.5"><i>mm</i></span></label>
+            <label>Bottom inset <span class="unit-in"><input type="number" id="inRMBottom" step="1" min="5" max="60"><i>mm</i></span></label>
           </div>
+          <div class="row wrap"><button class="btn small" id="btnRMFeeder" title="Bottom marks far enough up that the cutter can reach them without a mat">Use feeder margins</button></div>
+          <p class="hint">Without a mat (Auto Sheet Feeder), the cutter can’t reach marks close to the bottom edge, because the sheet slips out of its rollers. Use a bottom inset of about 30 mm there.</p>
           <p class="hint">Defaults match Silhouette Studio (10 mm inset, 20 mm length, 0.5 mm line). The hatched corners must stay clear of artwork.</p>
         </section>
         <section class="card">

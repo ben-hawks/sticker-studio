@@ -70,12 +70,16 @@ export function toolSetup(machine, mat, { toolHolder = 1, bladeOffsetMm = 0.9, o
 }
 
 // Registration marks: geometry shared by the printer and the cutter.
+// Without a mat (Auto Sheet Feeder) the cutter can only bring marks under its sensor while the sheet is still
+// held by the pinch rollers, so the bottom mark needs a bigger margin than the others.
+export const FEEDER_BOTTOM_INSET_MM = 30;
 export function regmarkSpec(page, rm) {
   const inset = rm.insetMm;
+  const bottom = rm.bottomInsetMm ?? inset;
   return {
     originX: inset, originY: inset,
-    width: page.w - inset * 2,   // mark-to-mark distance (x)
-    height: page.h - inset * 2,  // mark-to-mark distance (y)
+    width: page.w - inset * 2,        // mark-to-mark distance (x)
+    height: page.h - inset - bottom,  // mark-to-mark distance (y)
     lengthMm: rm.lengthMm, thicknessMm: rm.thicknessMm, squareMm: 5,
   };
 }
