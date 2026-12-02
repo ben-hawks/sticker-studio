@@ -227,7 +227,8 @@ export class SimTransport {
   flush() { this.q.clear(); }
   read(timeout = 2000) { return this.q.readFrame(timeout); }
 
-  reply(s) { this.q.push(new TextEncoder().encode(s + '\x03')); }
+  // replies arrive a little later, like real hardware (exposes reply/query races in tests)
+  reply(s) { const b = new TextEncoder().encode(s + '\x03'); setTimeout(() => this.q.push(b), 30); }
 
   async write(bytes) {
     if (bytes[0] === ESC && bytes.length === 2) {

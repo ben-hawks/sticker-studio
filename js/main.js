@@ -984,9 +984,14 @@ function startPoll() { stopPoll(); pollTimer = setInterval(poll, 2500); poll(); 
 function stopPoll() { clearInterval(pollTimer); pollTimer = null; }
 let polling = false;
 async function poll() {
-  if (!cutter || cutter.busy || polling) return;
+  if (!cutter || cutter.busy || cutter.locked || polling) return;
   polling = true;
-  try {
+  try { await cutter.exclusive(pollOnce); } catch (e) { log('poll: ' + e.message, 'err'); }
+  polling = false;
+}
+async function pollOnce() {
+  if (cutter.busy) return; // a job started while we were waiting for the lock
+  {
     const st = await cutter.status();
     $('miStatus').textContent = st.text;
     if (machine().es) {
@@ -995,8 +1000,7 @@ async function poll() {
     } else $('miEs').textContent = 'not supported';
     const tools = await cutter.tools();
     $('miTool').textContent = tools ? tools.filter(t => t !== 'none').join(', ') || 'none' : '–';
-  } catch (e) { log('poll: ' + e.message, 'err'); }
-  polling = false;
+  }
 }
 
 $('btnCut').onclick = async () => {
@@ -1068,8 +1072,7 @@ $('consoleForm').onsubmit = async e => {
   $('consoleIn').value = '';
   const m = v.match(/^ESC\s+(?:0x)?([0-9a-f]{1,2})$/i);
   try {
-    if (m) await cutter.escQuery(parseInt(m[1], 16), 1500);
-    else await cutter.query(v, 1500);
+    await cutter.exclusive(() => m ? cutter.escQuery(parseInt(m[1], 16), 1500) : cutter.query(v, 1500));
   } catch (err) { log(err.message, 'err'); }
 };
 

@@ -10,8 +10,20 @@ export class Cutter {
   constructor(transport, log) {
     this.t = transport; this.log = log || (() => {});
     this.busy = false; this.cancelFlag = false;
+    this._lock = Promise.resolve(); this._held = false;
   }
   get machine() { return this.t.machine; }
+
+  // One conversation with the cutter at a time: replies have no IDs, so overlapping queries
+  // (e.g. a background status poll during a job) can steal each other's answers.
+  async exclusive(fn) {
+    const prev = this._lock; let release;
+    this._lock = new Promise(r => { release = r; });
+    await prev;
+    this._held = true;
+    try { return await fn(); } finally { this._held = false; release(); }
+  }
+  get locked() { return this._held; }
 
   async esc(b, quiet) {
     if (!quiet) this.log(`→ ESC 0x${b.toString(16).padStart(2, '0')}`, 'tx');
@@ -90,6 +102,10 @@ export class Cutter {
   async run(steps, cb = {}) {
     if (this.busy) throw new Error('Cutter busy');
     this.busy = true; this.cancelFlag = false;
+    try { return await this.exclusive(() => this._run(steps, cb)); } finally { this.busy = false; }
+  }
+
+  async _run(steps, cb) {
     const totalCut = steps.filter(s => s.t === 'cut').reduce((a, s) => a + s.c.length, 0) || 1;
     let doneCut = 0;
     try {
@@ -107,7 +123,15 @@ export class Cutter {
             this.t.flush();
             await this.send([st.c[st.c.length - 1]]);
             cb.onStatus?.({ code: 1, text: 'searching for registration marks' }, 'Reading registration marks…');
-            const r = await this.t.read(45000);
+            // the search result is a single number ("    0" found, "   -1" not found); ignore anything else
+            let r = null;
+            const end = performance.now() + 45000;
+            for (;;) {
+              const left = end - performance.now();
+              const f = left > 0 ? await this.t.read(left) : null;
+              if (f === null || /^\s*-?\d+\s*$/.test(f)) { r = f; break; }
+              this.log(`← ${JSON.stringify(f)} (not a mark-search result, ignored)`, 'rx');
+            }
             this.log(`← ${r === null ? '(no reply)' : JSON.stringify(r)}`, 'rx');
             if (r === null || r.trim() !== '0') throw new Error('Registration marks not found' + (r ? ` (reply ${r.trim()})` : ' (timeout)') +
               '. Check the marks printed fully, the sheet is aligned and the lighting is not too bright.');
@@ -130,7 +154,7 @@ export class Cutter {
         }
       }
     } finally {
-      this.busy = false;
+      // busy is cleared by run()
     }
   }
 }
