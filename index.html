@@ -220,6 +220,10 @@
               <option value="af1">Auto-load (AF1, experimental)</option>
             </select></label>
             <p class="hint" id="asfModeHint"></p>
+            <div class="row wrap">
+              <button class="btn small" id="btnAsfLoad" disabled title="Feed one sheet into the cutter, to test the feeder">Test: load one sheet</button>
+              <button class="btn small" id="btnAsfEject" disabled title="Eject the sheet that's in the cutter">Eject</button>
+            </div>
             <p class="hint">Load the printed stack face-up so page 1 feeds first; the page numbers in the margin let you check. Each sheet is loaded, its marks read, cut, then ejected. Max 20 sheets and a 4.4 mm stack.</p>
           </div>
           <div id="feedPages" class="feedopt">

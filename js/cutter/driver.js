@@ -69,7 +69,10 @@ export class Cutter {
       const s = await this.status();
       if (ok.includes(s.code)) return s;
       if (s.code === 12) throw new Error('Media jammed');
-      if (onTick && (!last || last.code !== s.code)) onTick(s, msg);
+      if (!last || last.code !== s.code) {
+        this.log(`… ${msg || 'waiting'} (cutter: ${s.text})`, 'sys');
+        onTick?.(s, msg);
+      }
       last = s;
       if (performance.now() > end) throw new Error(`Timed out waiting (${msg || ''}); status: ${s.text}`);
       await sleep(400);

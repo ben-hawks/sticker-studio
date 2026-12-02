@@ -230,6 +230,7 @@ export class SimTransport {
   async write(bytes) {
     if (bytes[0] === ESC && bytes.length === 2) {
       const b = bytes[1];
+      if (b === 0x04) { this.busyUntil = performance.now() + 1200; return; }
       if (b === 0x05) this.reply(performance.now() < this.busyUntil ? '1' : '0');
       else if (b === 0x11) this.reply(`${this.machine.name.toUpperCase()} V1.05`);
       else if (b === 0x15) this.reply('2,0');

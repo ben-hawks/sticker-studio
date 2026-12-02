@@ -48,6 +48,8 @@ func (f *fakePort) Write(p []byte) (int, error) {
 				break
 			}
 			switch f.in[1] {
+			case 0x04:
+				f.busy = time.Now().Add(1200 * time.Millisecond)
 			case 0x05:
 				if time.Now().Before(f.busy) {
 					f.reply("1")

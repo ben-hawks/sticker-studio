@@ -91,7 +91,7 @@ export function pathCommands(paths, origin, { passes = 1, clip = null } = {}) {
 
 /**
  * Build the full job plan.
- * opts: { machine, feed: 'asf'|'es'|'mat'|'none', matKey, material, page, regmarks, paperSize, asfMode,
+ * opts: { machine, feed: 'asf'|'es'|'mat'|'none', matKey, material, page, regmarks, asfMode,
  *         sheets: [{ paths, label }] }  one entry per physical sheet, in feed order (max ASF_MAX_SHEETS for the ASF)
  * Each step: {t:'esc', b} | {t:'cmd', c:[...]} | {t:'wait', ok:[codes], msg} | {t:'query', c, label}
  *            {t:'regmark', c:[...]} | {t:'cut', c:[...]} | {t:'prompt', msg} | {t:'sheet', i, n}
@@ -107,6 +107,9 @@ export function planJob(o) {
 
   steps.push({ t: 'esc', b: ESCAPES.init, label: 'initialise' });
   steps.push({ t: 'query', c: cmd.version(), label: 'firmware' });
+  // ESC 0x04 makes the cutter re-initialise (it may home the carriage). Anything sent before it reports
+  // ready/load again can be dropped, which is what Studio's ":await plotter_status ready,load" guards against.
+  steps.push({ t: 'wait', ok: [0, 2], msg: 'Waiting for the cutter to finish starting up…', timeout: 60000 });
 
   const sheets = o.sheets;
   if (o.feed === 'asf' && sheets.length > ASF_MAX_SHEETS) throw new Error(`The Auto Sheet Feeder holds at most ${ASF_MAX_SHEETS} sheets`);
@@ -117,7 +120,9 @@ export function planJob(o) {
       steps.push({ t: 'prompt', msg: `Unload the finished sheet, then load ${sheet.label || `sheet ${s + 1}`} (${s + 1} of ${sheets.length}) and press the cutter’s load button.` });
       steps.push({ t: 'wait', ok: [0], msg: 'Waiting for the next sheet to be loaded…', timeout: 600000 });
     } else if (o.feed === 'asf') {
-      const f = ASF_FEED[o.paperSize] || ASF_FEED.other;
+      // Studio picks feed distances by feeder model, not page size: the A4/Letter feeder is always "letter".
+      const f = machine.asf === 'a3' ? ASF_FEED.a3 : ASF_FEED.letter;
+      steps.push({ t: 'wait', ok: [0, 2], msg: 'Waiting for the cutter to be ready…', timeout: 60000 });
       if (o.asfMode === 'af1') steps.push({ t: 'cmd', c: [cmd.asfAutoload(ASF_AF1, machine.af1Short)], label: 'ASF auto-load' });
       else steps.push({ t: 'cmd', c: [cmd.asfLoad({ ...ASF_DEFAULTS, ...f })], label: 'ASF load sheet' });
       steps.push({ t: 'wait', ok: [0], msg: 'Waiting for the sheet feeder to load a sheet…', timeout: 90000 });
