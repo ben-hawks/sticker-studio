@@ -4,7 +4,7 @@ import { PAGES, DEFAULT_CUT, DEFAULT_BORDER, designPathsLocal, transformPts, sti
 import { removeBackground, hasTransparency, makeCanvas } from './geom/trace.js';
 import { buildPDF } from './pdf.js';
 import { MACHINES, MATS, MATERIALS, machineById, USB_FILTERS, ASF_MAX_SHEETS, ASF_FEED, ASF_DEFAULTS, ASF_AF1, asfUnload } from './cutter/machines.js';
-import { planJob, cmd, asfPreLoad, asfLoadCommand, asfParams } from './cutter/gpgl.js';
+import { planJob, cmd, asfPreLoad, asfLoadCommand, asfParams, regmarkCommands, regmarkSpec } from './cutter/gpgl.js';
 import { WebUSBTransport, WebBluetoothTransport, NativeTransport, SimTransport } from './cutter/transport.js';
 import { Cutter, CancelledError } from './cutter/driver.js';
 import * as store from './store.js';
@@ -32,7 +32,7 @@ let selection = new Set();
 
 const cutCfg = Object.assign({
   machineId: 'portrait4', feed: 'asf', matKey: 'm8_5x12', materialId: 'sticker_white',
-  force: 14, speed: 8, depth: 2, passes: 1, accel: 3, asfMode: 'af1', copies: 1, reverse: false, cutPages: 'current',
+  force: 14, speed: 8, depth: 2, passes: 1, accel: 3, asfMode: 'af1', rmSearch: 'marks', copies: 1, reverse: false, cutPages: 'current',
 }, store.loadSettings('cutCfg'));
 if (!cutCfg.asfModeV2) { cutCfg.asfMode = 'af1'; cutCfg.asfModeV2 = true; } // 0.1.1 and earlier defaulted to AF0
 
@@ -763,7 +763,8 @@ function syncCutUI() {
   const connected = !!transport?.connected;
   $('btnCut').disabled = !connected || jobRunning;
   $('btnPause').disabled = !jobRunning; $('btnCancel').disabled = !jobRunning;
-  $('btnAsfLoad').disabled = $('btnAsfEject').disabled = !connected || jobRunning;
+  $('btnAsfLoad').disabled = $('btnAsfEject').disabled = $('btnRMTest').disabled = !connected || jobRunning;
+  $('inRMSearch').value = cutCfg.rmSearch || 'marks';
   $('btnConnect').hidden = $('btnBle').hidden = $('btnSim').hidden = connected; $('btnDisconnect').hidden = !connected;
   $('btnNative').hidden = connected || !nativeInfo?.direct;
   $('machineInfo').hidden = !connected;
@@ -902,6 +903,20 @@ async function asfTest(kind) {
   finally { jobRunning = false; syncCutUI(); }
 }
 $('btnAsfLoad').onclick = () => asfTest('load');
+$('inRMSearch').onchange = e => { cutCfg.rmSearch = e.target.value; syncCutUI(); };
+$('btnRMTest').onclick = async () => {
+  if (!cutter || cutter.busy || jobRunning) return;
+  if (!state.rm.enabled) { toast('Registration marks are turned off on the Sheet tab'); return; }
+  const c = regmarkCommands(regmarkSpec(state.page, state.rm), cutCfg.rmSearch);
+  jobRunning = true; syncCutUI();
+  try {
+    await cutter.run([{ t: 'wait', ok: [0], msg: 'Waiting for a loaded sheet…', timeout: 30000 },
+                      { t: 'cmd', c: [cmd.mat(0), ...cmd.orientation(0)] }, { t: 'regmark', c }],
+      { onStatus: (s, msg) => jobStatus(`${msg} (${s.text})`) });
+    jobStatus('Registration marks found ✓. The sheet is ready to cut.', 'ok');
+  } catch (e) { jobStatus(e.message, 'err'); log(e.message, 'err'); }
+  finally { jobRunning = false; syncCutUI(); }
+};
 
 // Feeder fine-tuning. Labels follow Studio's developer panel ("Sheet feeder testing").
 const ASF_TUNE_FIELDS = {
@@ -1010,7 +1025,7 @@ $('btnCut').onclick = async () => {
   };
   const plan = planJob({
     machine: m, feed: cutCfg.feed, matKey: cutCfg.feed === 'es' ? m.mats.find(k => MATS[k].es) : cutCfg.matKey,
-    material, sheets, page: state.page, regmarks: state.rm,
+    material, sheets, page: state.page, regmarks: { ...state.rm, search: cutCfg.rmSearch },
     asfMode: cutCfg.asfMode, asfTune: cutCfg.asfTune,
   });
   if (cutCfg.feed === 'es' && machine().es) {

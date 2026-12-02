@@ -80,11 +80,14 @@ export function regmarkSpec(page, rm) {
   };
 }
 
-export function regmarkCommands(spec) {
+// search: 'marks'  → start the search at the mark position (Studio's default: max(0, inset + offset), offset 0)
+//         'before' → start 10 mm before the marks (inkscape-silhouette's choice)
+export function regmarkCommands(spec, search = 'marks') {
+  const back = search === 'before' ? 10 : 0;
   return [
     'TB50,0', 'TB99', 'TB52,2',
     `TB51,${su(spec.lengthMm)}`, `TB53,${su(spec.thicknessMm)}`, 'TB55,1',
-    `TB123,${su(spec.height)},${su(spec.width)},${su(Math.max(spec.originY - 10, 0))},${su(Math.max(spec.originX - 10, 0))}`,
+    `TB123,${su(spec.height)},${su(spec.width)},${su(Math.max(spec.originY - back, 0))},${su(Math.max(spec.originX - back, 0))}`,
   ];
 }
 
@@ -157,7 +160,7 @@ export function planJob(o) {
     if (mat.es) setup.push(cmd.electrostatic(true));
     setup.push(...cmd.orientation(0), ...toolSetup(machine, material));
     steps.push({ t: 'cmd', c: setup, label: 'media + tool setup' });
-    if (useRM) steps.push({ t: 'regmark', c: regmarkCommands(spec), label: 'registration mark search' });
+    if (useRM) steps.push({ t: 'regmark', c: regmarkCommands(spec, o.regmarks.search), label: 'registration mark search' });
     steps.push({ t: 'cut', c: pathCommands(sheet.paths, origin, { passes: material.passes || 1 }), label: 'cutting' });
     steps.push({ t: 'wait', ok: [0], msg: 'Finishing cut…', timeout: 600000 });
     const tail = [];

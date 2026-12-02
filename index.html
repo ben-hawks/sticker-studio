@@ -264,6 +264,13 @@
             <button class="btn" id="btnPause" disabled>Pause</button>
             <button class="btn danger" id="btnCancel" disabled>Cancel</button>
           </div>
+          <div class="row wrap">
+            <button class="btn small" id="btnRMTest" disabled title="With a printed sheet loaded, look for its registration marks without cutting">Test: find registration marks</button>
+            <label class="grow">Mark search starts <select id="inRMSearch">
+              <option value="marks">At the marks (Studio default)</option>
+              <option value="before">10 mm before the marks</option>
+            </select></label>
+          </div>
           <div class="progress"><div id="progBar"></div></div>
           <p id="jobStatus" class="status-line">Connect a cutter or use the simulator.</p>
           <details>
