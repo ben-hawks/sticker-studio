@@ -40,7 +40,8 @@ export const asfPreLoad = () => [cmd.mat(0), ...cmd.orientation(0)];
 export function asfParams(machine, tune = {}) {
   const fixed = machine.asf === 'a3' ? ASF_FEED.a3 : ASF_FEED.letter; // by feeder model, like Studio
   return {
-    af1: { ...ASF_AF1, ...(machine.af1Short ? { sensorDistance: ASF_AF1.sensorDistanceLegacy, sensorTime: ASF_AF1.sensorTimeLegacy } : {}), ...(tune.af1 || {}) },
+    af1: { ...ASF_AF1, ...(machine.af1Short ? { sensorDistance: ASF_AF1.sensorDistanceLegacy, sensorTime: ASF_AF1.sensorTimeLegacy } : {}),
+           ...(machine.af1Defaults || {}), ...(tune.af1 || {}) },
     af0: { ...ASF_DEFAULTS, ...fixed, ...(tune.af0 || {}) },
   };
 }
@@ -73,6 +74,10 @@ export function toolSetup(machine, mat, { toolHolder = 1, bladeOffsetMm = 0.9, o
 // Without a mat (Auto Sheet Feeder) the cutter can only bring marks under its sensor while the sheet is still
 // held by the pinch rollers, so the bottom mark needs a bigger margin than the others.
 export const FEEDER_BOTTOM_INSET_MM = 30;
+// Registration marks that read reliably on matless feeder sheets (field-tested on a Portrait 4 + ASF with a
+// laser printer): thicker, longer lines and a bottom mark the rollers can still reach.
+export const FEEDER_MARKS = { bottomInsetMm: FEEDER_BOTTOM_INSET_MM, thicknessMm: 1.0, lengthMm: 25 };
+export const DEFAULT_MARKS = { insetMm: 10, lengthMm: 20, thicknessMm: 0.5 };
 export function regmarkSpec(page, rm) {
   const inset = rm.insetMm;
   const bottom = rm.bottomInsetMm ?? inset;

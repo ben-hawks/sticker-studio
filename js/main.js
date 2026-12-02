@@ -4,7 +4,7 @@ import { PAGES, DEFAULT_CUT, DEFAULT_BORDER, designPathsLocal, transformPts, sti
 import { removeBackground, hasTransparency, makeCanvas } from './geom/trace.js';
 import { buildPDF } from './pdf.js';
 import { MACHINES, MATS, MATERIALS, machineById, USB_FILTERS, ASF_MAX_SHEETS, ASF_FEED, ASF_DEFAULTS, ASF_AF1, asfUnload } from './cutter/machines.js';
-import { planJob, cmd, asfPreLoad, asfLoadCommand, asfParams, regmarkCommands, regmarkSpec, FEEDER_BOTTOM_INSET_MM } from './cutter/gpgl.js';
+import { planJob, cmd, asfPreLoad, asfLoadCommand, asfParams, regmarkCommands, regmarkSpec, FEEDER_BOTTOM_INSET_MM, FEEDER_MARKS, DEFAULT_MARKS } from './cutter/gpgl.js';
 import { WebUSBTransport, WebBluetoothTransport, NativeTransport, SimTransport } from './cutter/transport.js';
 import { Cutter, CancelledError } from './cutter/driver.js';
 import * as store from './store.js';
@@ -612,7 +612,11 @@ $('inShowCut').onchange = e => { state.showCut = e.target.checked; render(); };
 $('inRM').onchange = e => { state.rm.enabled = e.target.checked; commit(); render(); };
 onNum('inRMInset', v => { state.rm.insetMm = clamp(v, 5, 30); });
 onNum('inRMBottom', v => { state.rm.bottomInsetMm = clamp(v, 5, 60); });
-$('btnRMFeeder').onclick = () => { state.rm.bottomInsetMm = FEEDER_BOTTOM_INSET_MM; syncSheetUI(); commit(); render(); toast(`Bottom inset set to ${FEEDER_BOTTOM_INSET_MM} mm. Reprint the sheet.`); };
+function applyFeederMarks() { Object.assign(state.rm, FEEDER_MARKS); syncSheetUI(); commit(); render(); }
+$('btnRMFeeder').onclick = () => { applyFeederMarks(); toast('Feeder marks set (1 mm thick, 25 mm long, 30 mm bottom inset). Reprint the sheet.'); };
+// marks still at the plain mat defaults (i.e. the user hasn't customised them)
+const marksAreDefault = () => state.rm.insetMm === DEFAULT_MARKS.insetMm && state.rm.lengthMm === DEFAULT_MARKS.lengthMm &&
+  state.rm.thicknessMm === DEFAULT_MARKS.thicknessMm && (state.rm.bottomInsetMm ?? state.rm.insetMm) === DEFAULT_MARKS.insetMm;
 onNum('inRMLen', v => { state.rm.lengthMm = clamp(v, 10, 30); });
 onNum('inRMThick', v => { state.rm.thicknessMm = clamp(v, 0.3, 1.5); });
 onNum('inGap', v => { state.gap = clamp(v, 0, 20); });
@@ -766,14 +770,24 @@ function syncCutUI() {
   $('btnCut').disabled = !connected || jobRunning;
   $('btnPause').disabled = !jobRunning; $('btnCancel').disabled = !jobRunning;
   $('btnAsfLoad').disabled = $('btnAsfEject').disabled = $('btnRMTest').disabled = !connected || jobRunning;
-  $('inRMSearch').value = cutCfg.rmSearch || 'marks';
+  $('inRMSearch').value = rmSearch();
   $('btnConnect').hidden = $('btnBle').hidden = $('btnSim').hidden = connected; $('btnDisconnect').hidden = !connected;
   $('btnNative').hidden = connected || !nativeInfo?.direct;
   $('machineInfo').hidden = !connected;
   store.saveSettings('cutCfg', cutCfg);
 }
 $('inMachine').onchange = e => { cutCfg.machineId = e.target.value; syncCutUI(); };
-document.querySelectorAll('#segFeed button').forEach(b => b.onclick = () => { cutCfg.feed = b.dataset.v; syncCutUI(); });
+function setFeed(v) {
+  cutCfg.feed = v;
+  if (v === 'asf' && marksAreDefault()) {
+    applyFeederMarks();
+    toast('Switched to feeder registration marks (thicker, higher bottom mark). Print the sheet after this.');
+  }
+  syncCutUI();
+}
+document.querySelectorAll('#segFeed button').forEach(b => b.onclick = () => setFeed(b.dataset.v));
+// mark search start is kept per feed: sheets from the feeder sit further in, so search from the edge there
+const rmSearch = () => cutCfg.feed === 'asf' ? (cutCfg.rmSearchAsf || 'edge') : (cutCfg.rmSearch || 'marks');
 $('inMat').onchange = e => { cutCfg.matKey = e.target.value; syncCutUI(); };
 $('inMaterial').onchange = e => {
   cutCfg.materialId = e.target.value;
@@ -857,7 +871,7 @@ async function afterConnect(m, sim, via = 'USB') {
     if (guess) cutCfg.machineId = guess.id;
   }
   const viaAsf = !!transport.viaAsf;
-  if (viaAsf) { cutCfg.feed = 'asf'; log('Connected through the Auto Sheet Feeder', 'sys'); }
+  if (viaAsf) { setFeed('asf'); log('Connected through the Auto Sheet Feeder', 'sys'); }
   $('miName').textContent = machine().name + (sim ? ' (simulated)' : '') + (viaAsf ? ' + Auto Sheet Feeder' : '');
   $('miFw').textContent = fw || '–';
   setConn(sim ? `Simulator · ${machine().name}` : `${machine().name}${viaAsf ? ' + feeder' : ''} · ${via}`, sim ? 'on sim' : 'on');
@@ -905,11 +919,11 @@ async function asfTest(kind) {
   finally { jobRunning = false; syncCutUI(); }
 }
 $('btnAsfLoad').onclick = () => asfTest('load');
-$('inRMSearch').onchange = e => { cutCfg.rmSearch = e.target.value; syncCutUI(); };
+$('inRMSearch').onchange = e => { if (cutCfg.feed === 'asf') cutCfg.rmSearchAsf = e.target.value; else cutCfg.rmSearch = e.target.value; syncCutUI(); };
 $('btnRMTest').onclick = async () => {
   if (!cutter || cutter.busy || jobRunning) return;
   if (!state.rm.enabled) { toast('Registration marks are turned off on the Sheet tab'); return; }
-  const c = regmarkCommands(regmarkSpec(state.page, state.rm), cutCfg.rmSearch);
+  const c = regmarkCommands(regmarkSpec(state.page, state.rm), rmSearch());
   jobRunning = true; syncCutUI();
   try {
     await cutter.run([{ t: 'wait', ok: [0], msg: 'Waiting for a loaded sheet…', timeout: 30000 },
@@ -1012,9 +1026,9 @@ $('btnCut').onclick = async () => {
   let order = collate(usePages);
   if (cutCfg.reverse && cutCfg.feed === 'asf') order = order.reverse();
   if (cutCfg.feed === 'asf' && !await confirmFeederPath()) return;
-  if (cutCfg.feed === 'asf' && state.rm.enabled && (state.rm.bottomInsetMm ?? state.rm.insetMm) < 25 &&
-      !await confirmDialog('Bottom marks may be out of reach',
-        `Without a mat, the cutter can’t reach registration marks this close to the bottom edge (the sheet slips out of its rollers). Set the bottom inset to ${FEEDER_BOTTOM_INSET_MM} mm on the Sheet tab (“Use feeder margins”) and reprint.`, 'Cut anyway')) return;
+  if (cutCfg.feed === 'asf' && state.rm.enabled && ((state.rm.bottomInsetMm ?? state.rm.insetMm) < 25 || state.rm.thicknessMm < 0.8) &&
+      !await confirmDialog('Registration marks may not read on feeder sheets',
+        'For sheets from the Auto Sheet Feeder, the bottom mark needs to sit higher (the sheet slips out of the rollers near its bottom edge) and thicker lines read more reliably. Click “Use feeder marks” on the Sheet tab and reprint.', 'Cut anyway')) return;
   if (cutCfg.feed === 'asf' && order.length > ASF_MAX_SHEETS) {
     alertDialog('Too many sheets', `${order.length} sheets is more than the Auto Sheet Feeder holds (${ASF_MAX_SHEETS} max). Reduce the pages or copies, and run the rest as a second batch.`);
     return;
@@ -1034,7 +1048,7 @@ $('btnCut').onclick = async () => {
   };
   const plan = planJob({
     machine: m, feed: cutCfg.feed, matKey: cutCfg.feed === 'es' ? m.mats.find(k => MATS[k].es) : cutCfg.matKey,
-    material, sheets, page: state.page, regmarks: { ...state.rm, search: cutCfg.rmSearch },
+    material, sheets, page: state.page, regmarks: { ...state.rm, search: rmSearch() },
     asfMode: cutCfg.asfMode, asfTune: cutCfg.asfTune,
   });
   if (cutCfg.feed === 'es' && machine().es) {

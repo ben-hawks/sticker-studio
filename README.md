@@ -68,6 +68,11 @@ into the feeder, and the computer's USB cable into the feeder too. Then connect 
 the **Auto Sheet Feeder** from the device list. The feeder has no Bluetooth: over Bluetooth, the cutter's roller turns
 but the feeder never gets the load command.
 
+Choosing **Auto Sheet Feeder** also switches to settings that work for matless sheets: thicker registration marks
+(1 mm × 25 mm), a bottom mark 30 mm from the edge (the cutter can't reach marks closer to the bottom without a mat),
+and a mark search that starts at the sheet's edge. Print the sheet *after* choosing the feeder. **Fine-tune feeder**
+adjusts how far each sheet is pushed in if your feeder stops short (the Portrait 4 default is a sensor distance of 75).
+
 ### Bluetooth
 
 No drivers, no setup. Bluetooth is built into the Portrait 3/4, Cameo 4/5 and Cameo Pro Mk II. Turn on the cutter's

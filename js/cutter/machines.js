@@ -15,7 +15,9 @@ export const MATS = {
 
 export const MACHINES = [
   { pid: 0x113f, vid: VENDOR_GRAPHTEC, id: 'portrait4', name: 'Portrait 4', family: 'portrait', widthMm: 215.9,
-    mats: ['none', 'es8_5x12', 'm8_5x12', 'm8x12'], es: true, asf: 'a4', speedMax: 10, forceMax: 40, aps: true, autoblade: true },
+    mats: ['none', 'es8_5x12', 'm8_5x12', 'm8x12'], es: true, asf: 'a4', speedMax: 10, forceMax: 40, aps: true, autoblade: true,
+    // Studio sends sensor distance 65; on a real Portrait 4 + feeder the sheet stopped short until 75
+    af1Defaults: { sensorDistance: 75 } },
   { pid: 0x113a, vid: VENDOR_GRAPHTEC, id: 'portrait3', name: 'Portrait 3', family: 'portrait', widthMm: 203.2,
     mats: ['none', 'm8x12'], es: false, asf: 'a4', speedMax: 10, forceMax: 33, aps: false, autoblade: true, af1Short: true },
   { pid: 0x1140, vid: VENDOR_GRAPHTEC, id: 'cameo5', name: 'Cameo 5', family: 'dual', widthMm: 304.8,
