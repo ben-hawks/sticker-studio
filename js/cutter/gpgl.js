@@ -82,8 +82,9 @@ export function regmarkSpec(page, rm) {
 
 // search: 'marks'  → start the search at the mark position (Studio's default: max(0, inset + offset), offset 0)
 //         'before' → start 10 mm before the marks (inkscape-silhouette's choice)
+//         'edge'   → start at the cutter's origin (top-left of the loaded media), whatever the inset
 export function regmarkCommands(spec, search = 'marks') {
-  const back = search === 'before' ? 10 : 0;
+  const back = search === 'before' ? 10 : search === 'edge' ? Infinity : 0;
   return [
     'TB50,0', 'TB99', 'TB52,2',
     `TB51,${su(spec.lengthMm)}`, `TB53,${su(spec.thicknessMm)}`, 'TB55,1',
