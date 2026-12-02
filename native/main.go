@@ -42,6 +42,7 @@ var webFS embed.FS
 
 var (
 	fakeDevice = flag.Bool("fake-device", false, "expose a simulated cutter (for testing)")
+	fakeFeeder = flag.Bool("fake-feeder", false, "expose a simulated cutter behind an Auto Sheet Feeder (for testing)")
 	noBrowser  = flag.Bool("no-browser", false, "don't open a browser window; keep running until killed")
 	addrFlag   = flag.String("addr", fmt.Sprintf("127.0.0.1:%d", port), "listen address (loopback only)")
 )
@@ -121,7 +122,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 func handleInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
 		"app": "sticker-studio", "version": version, "platform": runtime.GOOS,
-		"direct": directSupported || *fakeDevice, "driver": driverName,
+		"direct": directSupported || *fakeDevice || *fakeFeeder, "driver": driverName,
 	})
 }
 
@@ -129,6 +130,9 @@ func listAll() ([]DeviceInfo, error) {
 	devs, err := listDevices()
 	if *fakeDevice {
 		devs = append(devs, DeviceInfo{ID: "fake:portrait4", Name: "Simulated Portrait 4", VID: 0x0b4d, PID: 0x113f})
+	}
+	if *fakeFeeder {
+		devs = append(devs, DeviceInfo{ID: "fake:feeder", Name: "Simulated Auto Sheet Feeder", VID: 0x0b4d, PID: 0x113b})
 	}
 	return devs, err
 }

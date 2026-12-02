@@ -63,6 +63,11 @@ There are three ways to connect. They all send the same commands, so pick whiche
 
 Before connecting over USB, **close Silhouette Studio**: only one program can use the cutter at a time.
 
+**Using the Auto Sheet Feeder?** The feeder sits between your computer and the cutter: plug the cutter's USB cable
+into the feeder, and the computer's USB cable into the feeder too. Then connect over **USB** (or Direct USB) and pick
+the **Auto Sheet Feeder** from the device list. The feeder has no Bluetooth: over Bluetooth, the cutter's roller turns
+but the feeder never gets the load command.
+
 ### Bluetooth
 
 No drivers, no setup. Bluetooth is built into the Portrait 3/4, Cameo 4/5 and Cameo Pro Mk II. Turn on the cutter's

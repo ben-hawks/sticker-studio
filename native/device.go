@@ -24,6 +24,7 @@ var modelNames = map[[2]uint16]string{
 	{0x0b4d, 0x1140}: "Cameo 5", {0x0b4d, 0x1141}: "Cameo 5 Plus", {0x0b4d, 0x1146}: "Cameo Pro Mk II",
 	{0x0b4d, 0x1137}: "Cameo 4", {0x0b4d, 0x1138}: "Cameo 4 Plus", {0x0b4d, 0x1139}: "Cameo 4 Pro",
 	{0x0b4d, 0x112f}: "Cameo 3", {0x3844, 0x0001}: "Cameo 5 Alpha", {0x3844, 0x0002}: "Cameo 5 Alpha Plus",
+	{0x0b4d, 0x113b}: "Auto Sheet Feeder (Letter/A4)", {0x0b4d, 0x113c}: "Auto Sheet Feeder (A3 Plus)",
 }
 
 func modelName(vid, pid uint16) string {

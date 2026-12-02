@@ -1,5 +1,5 @@
 // Transports: WebUSB (real hardware) and a simulator (dry runs / UI testing).
-import { USB_FILTERS, machineByPid, MACHINES } from './machines.js';
+import { USB_FILTERS, machineByPid, isAsfDevice, MACHINES } from './machines.js';
 import { ETX, ESC } from './gpgl.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -50,6 +50,7 @@ export class WebUSBTransport {
     }
     this.device = device; this.iface = iface.interfaceNumber; this.epIn = epIn; this.epOut = epOut;
     this.machine = machineByPid(device.vendorId, device.productId);
+    this.viaAsf = isAsfDevice(device.vendorId, device.productId);
     this.reading = true;
     this._readLoop();
     this.log(`USB connected: ${device.productName || 'cutter'} (${hex(device.vendorId)}:${hex(device.productId)})`, 'sys');
@@ -193,6 +194,7 @@ export class NativeTransport {
     };
     this.ws = ws;
     this.machine = machineByPid(dev.vid, dev.pid);
+    this.viaAsf = isAsfDevice(dev.vid, dev.pid);
     this.log(`Direct USB connected: ${dev.name}`, 'sys');
     return this.machine;
   }

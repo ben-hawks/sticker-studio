@@ -852,9 +852,11 @@ async function afterConnect(m, sim, via = 'USB') {
     const guess = MACHINES.find(x => fw.toLowerCase().replace(/\s/g, '').includes(x.name.toLowerCase().replace(/\s/g, '')));
     if (guess) cutCfg.machineId = guess.id;
   }
-  $('miName').textContent = machine().name + (sim ? ' (simulated)' : '');
+  const viaAsf = !!transport.viaAsf;
+  if (viaAsf) { cutCfg.feed = 'asf'; log('Connected through the Auto Sheet Feeder', 'sys'); }
+  $('miName').textContent = machine().name + (sim ? ' (simulated)' : '') + (viaAsf ? ' + Auto Sheet Feeder' : '');
   $('miFw').textContent = fw || '–';
-  setConn(sim ? `Simulator · ${machine().name}` : `${machine().name} · ${via}`, sim ? 'on sim' : 'on');
+  setConn(sim ? `Simulator · ${machine().name}` : `${machine().name}${viaAsf ? ' + feeder' : ''} · ${via}`, sim ? 'on sim' : 'on');
   jobStatus('Ready. Print the sheet, then start cutting.');
   syncCutUI(); startPoll();
 }
@@ -869,9 +871,19 @@ $('btnSim').onclick = connectSim;
 $('btnBle').onclick = connectBLE;
 $('btnNative').onclick = connectNative;
 
+// The feeder is its own USB device between the computer and the cutter; commands sent straight to the cutter
+// (USB to the cutter, or Bluetooth) never reach it.
+async function confirmFeederPath() {
+  if (!transport || transport.viaAsf || transport instanceof SimTransport) return true;
+  return confirmDialog('Not connected through the feeder',
+    'You’re connected to the cutter directly' + (transport instanceof WebBluetoothTransport ? ' over Bluetooth' : '') + ', so the Auto Sheet Feeder won’t receive the load command. The cutter’s roller will turn but the feeder won’t move.\n\n' +
+    'Connect your computer’s USB cable to the Auto Sheet Feeder (not the cutter), then reconnect and pick “Auto Sheet Feeder” from the device list. The feeder has no Bluetooth.', 'Try anyway');
+}
+
 // feeder test buttons: same commands and waits as a real job, one step at a time
 async function asfTest(kind) {
   if (!cutter || cutter.busy || jobRunning) return;
+  if (!await confirmFeederPath()) return;
   const m = machine();
   const steps = kind === 'load'
     ? [{ t: 'wait', ok: [0, 2], msg: 'Waiting for the cutter to be ready…', timeout: 30000 },
@@ -949,6 +961,7 @@ $('btnCut').onclick = async () => {
   if (!usePages.length) { toast('Nothing to cut'); return; }
   let order = collate(usePages);
   if (cutCfg.reverse && cutCfg.feed === 'asf') order = order.reverse();
+  if (cutCfg.feed === 'asf' && !await confirmFeederPath()) return;
   if (cutCfg.feed === 'asf' && order.length > ASF_MAX_SHEETS) {
     alertDialog('Too many sheets', `${order.length} sheets is more than the Auto Sheet Feeder holds (${ASF_MAX_SHEETS} max). Reduce the pages or copies, and run the rest as a second batch.`);
     return;

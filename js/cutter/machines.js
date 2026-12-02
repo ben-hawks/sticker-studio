@@ -32,6 +32,14 @@ export const MACHINES = [
 
 export const USB_FILTERS = [{ vendorId: VENDOR_GRAPHTEC }, { vendorId: VENDOR_ALPHA }];
 
+// The Auto Sheet Feeder is its own USB device (see its firmware's device descriptor) that sits between the
+// computer and the cutter and passes commands through. It has no Bluetooth, so feeder jobs need this USB path.
+export const ASF_DEVICES = [
+  { vid: VENDOR_GRAPHTEC, pid: 0x113b, name: 'Auto Sheet Feeder (Letter/A4)' },
+  { vid: VENDOR_GRAPHTEC, pid: 0x113c, name: 'Auto Sheet Feeder (A3 Plus)' },
+];
+export const isAsfDevice = (vid, pid) => ASF_DEVICES.some(d => d.vid === vid && d.pid === pid);
+
 export function machineByPid(vid, pid) {
   return MACHINES.find(m => m.pid === pid && m.vid === vid) || null;
 }
